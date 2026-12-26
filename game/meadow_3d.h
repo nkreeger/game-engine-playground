@@ -1,10 +1,12 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <vector>
 
 #include "engine/matrix.h"
 #include "engine/renderer.h"
+#include "game/map.h"
 
 namespace game {
 
@@ -15,28 +17,43 @@ class Meadow3D {
  public:
   void load(engine::Renderer& renderer);
 
-  // `entities` starts with the dog. See Game::render for `alpha`, and
+  // `track` is an index in kTracks. `entities` starts with the dog. See Game::render for `alpha`, and
   // Meadow::time_of_day.
-  void render(engine::Renderer& renderer, const std::vector<Entity>& entities,
-              float time_of_day, float alpha) const;
+  void render(engine::Renderer& renderer, std::size_t track,
+              const std::vector<Entity>& entities, float time_of_day,
+              bool winter, float alpha) const;
 
  private:
   struct Plant {
     engine::MeshId mesh{};
     engine::Mat4 place;
     engine::Vec3 tint;
+    bool in_summer = true;
+    bool in_winter = true;
   };
+  // Everything on a track that doesn't move.
+  struct Landscape {
+    std::vector<engine::MeshId> ground;  // In blocks, so that we can skip some.
+    std::vector<engine::MeshId> grass;
+    engine::MeshId water{};
+    engine::MeshId flowers{};
+    std::vector<Plant> plants;
+  };
+  struct PlantMeshes {
+    std::array<engine::MeshId, 4> trees{};
+    std::array<engine::MeshId, 4> far_trees{};
+    std::array<engine::MeshId, 2> bushes{};
+    std::array<engine::MeshId, 3> snowmen{};
+  };
+
+  static std::vector<Plant> grow_plants(const Map& map, const PlantMeshes& meshes);
 
   void draw_dog(engine::Renderer& renderer, const Entity& dog,
                 const engine::Mat4& place) const;
   void draw_critter(engine::Renderer& renderer, const Entity& critter,
                     const engine::Mat4& place) const;
 
-  std::vector<engine::MeshId> ground_;  // In blocks, so that we can skip some.
-  engine::MeshId water_{};
-  std::vector<engine::MeshId> grass_;
-  engine::MeshId flowers_{};
-  std::vector<Plant> plants_;
+  std::vector<Landscape> landscapes_;  // One for each track.
 
   engine::MeshId dog_{};
   engine::MeshId front_leg_{};

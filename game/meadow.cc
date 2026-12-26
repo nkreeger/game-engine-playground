@@ -10,6 +10,7 @@
 #include "engine/camera.h"
 #include "game/map.h"
 #include "game/movement.h"
+#include "game/noise.h"
 
 namespace game {
 namespace {
@@ -23,7 +24,7 @@ constexpr float kDogSpeed = 240;
 constexpr float kCritterWalkSpeed = 50;
 constexpr float kRabbitRunSpeed = 190;
 constexpr float kSquirrelRunSpeed = 150;  // Slow, but it only needs a tree.
-// These are averages: see restart(). Paper is quick but blows about in gusts. Bags
+// These are averages: see start_track(). Paper is quick but blows about in gusts. Bags
 // are slow, and never let up.
 constexpr float kBagSpeed = 65;
 constexpr float kPaperSpeed = 105;
@@ -35,21 +36,21 @@ constexpr float kSafeSeconds = 2;
 constexpr float kStrideLength = 28;  // Units walked per animation frame.
 constexpr float kFastForward = 10;  // How much Space speeds up the sun.
 
-bool is_solid(char tile) { return tile == 'T' || tile == '~'; }
-
 // Where each sprite sits in assets/sprites.png, a grid of 16x16 images.
 constexpr Rect sheet_cell(int column, int row) {
   return {.x = column * 16.0f, .y = row * 16.0f, .w = 16, .h = 16};
 }
-constexpr Rect kGrass = sheet_cell(0, 0);
+constexpr Rect kSnowman = sheet_cell(0, 6);
 
-Rect tile_sprite(char tile) {
+// The second-last row has the same tiles as the first, but in winter.
+Rect tile_sprite(char tile, bool winter) {
+  const int row = winter ? 5 : 0;
   switch (tile) {
-    case '*': return sheet_cell(1, 0);
-    case ':': return sheet_cell(2, 0);
-    case '~': return sheet_cell(3, 0);
-    case 'T': return sheet_cell(4, 0);
-    default: return kGrass;
+    case '*': return sheet_cell(1, row);
+    case ':': return sheet_cell(2, row);
+    case '~': return sheet_cell(3, row);
+    case 'T': return sheet_cell(4, row);
+    default: return sheet_cell(0, row);
   }
 }
 
@@ -83,7 +84,7 @@ Glow entity_glow(const Entity& entity) {
 }
 
 // Moves a walker, stopping at trees and water. Returns false if it was stopped.
-bool walk(Entity& walker, float dt) {
+bool walk(const Map& map, Entity& walker, float dt) {
   if (walker.direction.x != 0) walker.facing_left = walker.direction.x < 0;
   if (walker.direction.x != 0 || walker.direction.y != 0) {
     // Turn towards the new direction, the short way around, over a few updates.
@@ -98,10 +99,10 @@ bool walk(Entity& walker, float dt) {
   const Vec2 from = walker.position;
   const float distance = walker.speed * dt;
   const Vec2 moved_x{from.x + walker.direction.x * distance, from.y};
-  const bool x_ok = !Meadow::is_blocked(moved_x);
+  const bool x_ok = !is_blocked(map, moved_x);
   if (x_ok) walker.position = moved_x;
   const Vec2 moved_y{walker.position.x, from.y + walker.direction.y * distance};
-  const bool y_ok = !Meadow::is_blocked(moved_y);
+  const bool y_ok = !is_blocked(map, moved_y);
   if (y_ok) walker.position = moved_y;
 
   const float step =
@@ -120,18 +121,18 @@ bool is_critter(Kind kind) {
 }
 
 // Tiles are numbered row by row. An entity is on the one its feet are on.
-int tile_of(Vec2 position) {
+int tile_of(const Map& map, Vec2 position) {
   const Vec2 at{position.x + kTile / 2, position.y + 38};
-  return static_cast<int>(at.y / kTile) * kColumns +
+  return static_cast<int>(at.y / kTile) * map.columns() +
          static_cast<int>(at.x / kTile);
 }
 
 // Whether a walker could go from one position to the other in a straight line.
-bool is_clear(Vec2 from, Vec2 to) {
+bool is_clear(const Map& map, Vec2 from, Vec2 to) {
   const int steps = static_cast<int>(std::hypot(to.x - from.x, to.y - from.y) / 12);
   for (int i = 1; i <= steps; ++i) {
     const float t = static_cast<float>(i) / static_cast<float>(steps);
-    if (Meadow::is_blocked(
+    if (is_blocked(map, 
             {std::lerp(from.x, to.x, t), std::lerp(from.y, to.y, t)})) {
       return false;
     }
@@ -145,11 +146,11 @@ struct Tree {
 };
 
 // The nearest tree that isn't towards the danger. `away` points away from it.
-Tree nearest_safe_tree(Vec2 from, Vec2 away) {
+Tree nearest_safe_tree(const Map& map, Vec2 from, Vec2 away) {
   Tree nearest{.direction = {}, .distance = 1e9f};
-  for (int row = 0; row < kRows; ++row) {
-    for (int column = 0; column < kColumns; ++column) {
-      if (tile_at(column, row) != 'T') continue;
+  for (int row = 0; row < map.rows(); ++row) {
+    for (int column = 0; column < map.columns(); ++column) {
+      if (map.at(column, row) != 'T') continue;
       const Rect tile = tile_rect(column, row);
       const Vec2 to{tile.x + kTile / 2 - from.x, tile.y + kTile / 2 - from.y};
       const float distance = std::hypot(to.x, to.y);
@@ -177,26 +178,6 @@ Rect entity_sprite(const Entity& entity) {
 }
 
 }  // namespace
-
-// Only the feet collide. In a top-down view the head is "above" the ground, so
-// it may overlap a tree standing behind.
-bool Meadow::is_blocked(Vec2 position) {
-  const Rect feet{.x = position.x + 12, .y = position.y + 30, .w = 24, .h = 16};
-  // Only the few tiles under the feet matter.
-  const auto tile = [](float at, int count) {
-    return std::clamp(static_cast<int>(std::floor(at / kTile)), 0, count - 1);
-  };
-  for (int row = tile(feet.y, kRows); row <= tile(feet.y + feet.h, kRows); ++row) {
-    for (int column = tile(feet.x, kColumns);
-         column <= tile(feet.x + feet.w, kColumns); ++column) {
-      if (is_solid(tile_at(column, row)) &&
-          overlaps(feet, tile_rect(column, row))) {
-        return true;
-      }
-    }
-  }
-  return false;
-}
 
 engine::Color Meadow::daylight(float time_of_day) {
   struct Moment {
@@ -230,9 +211,14 @@ engine::Color Meadow::daylight(float time_of_day) {
           mix(a.color.b, b.color.b)};
 }
 
-Meadow::Meadow(Vec2 dog_start) : dog_start_(dog_start) { restart(); }
+Meadow::Meadow(std::size_t track, std::optional<Vec2> dog_start)
+    : dog_start_(dog_start) {
+  start_track(track);
+}
 
-void Meadow::restart() {
+void Meadow::start_track(std::size_t track) {
+  if (track != track_ && !entities_.empty()) dog_start_.reset();
+  track_ = track;
   phase_ = Phase::kPlaying;
   entities_.clear();
   spawned_.clear();
@@ -244,9 +230,11 @@ void Meadow::restart() {
   paths_lead_to_ = -1;
 
   int litters = 0;
-  entities_.push_back(make_entity(Kind::kDog, dog_start_));
-  for (int row = 0; row < kRows; ++row) {
-    for (int column = 0; column < kColumns; ++column) {
+  entities_.push_back(make_entity(
+      Kind::kDog, dog_start_.value_or(Vec2{static_cast<float>(map().start_column) * kTile,
+                                           static_cast<float>(map().start_row) * kTile})));
+  for (int row = 0; row < map().rows(); ++row) {
+    for (int column = 0; column < map().columns(); ++column) {
       const auto place = [&](Kind kind) {
         const Rect tile = tile_rect(column, row);
         entities_.push_back(make_entity(kind, {tile.x, tile.y}));
@@ -256,10 +244,11 @@ void Meadow::restart() {
           Entity& litter = entities_.back();
           litter.home = litter.position;
           litter.chase_speed = (kind == Kind::kBreadBag ? kBagSpeed : kPaperSpeed) *
-                               (0.8f + 0.1f * static_cast<float>(litters++ % 5));
+                               (0.8f + 0.1f * static_cast<float>(litters++ % 5)) *
+                               map().litter_speed;
         }
       };
-      switch (tile_at(column, row)) {
+      switch (map().at(column, row)) {
         case 'r': place(Kind::kRabbit); break;
         case 's': place(Kind::kSquirrel); break;
         case 'b': place(Kind::kBreadBag); break;
@@ -295,7 +284,10 @@ void Meadow::update(const engine::Input& input, double dt_seconds) {
 
   if (phase_ != Phase::kPlaying &&
       (input.pressed(engine::Key::kSpace) || input.tapped())) {
-    restart();
+    // On to the next track, back to the first, or the same one again.
+    start_track(phase_ == Phase::kTrackDone ? track_ + 1
+                : phase_ == Phase::kWon     ? 0
+                                            : track_);
     return;
   }
 
@@ -331,7 +323,7 @@ void Meadow::update_dog(Entity& dog, const engine::Input& input, float dt) {
   dog.speed = kDogSpeed;
   dog.direction = phase_ == Phase::kPlaying ? move_direction(input) : Vec2{};
   if (dog.direction.x != 0 || dog.direction.y != 0) has_run_ = true;
-  walk(dog, dt);
+  walk(map(), dog, dt);
 }
 
 // Every so often, pick one of four directions or stand still for a while.
@@ -370,7 +362,9 @@ void Meadow::update_critter(Entity& critter, float dt) {
     critter.alive = false;
     ++caught_;
     spawned_.push_back(make_entity(Kind::kSparkle, critter.position));
-    if (caught_ == critters_) phase_ = Phase::kWon;
+    if (caught_ == critters_) {
+      phase_ = track_ + 1 < kTracks.size() ? Phase::kTrackDone : Phase::kWon;
+    }
     return;
   }
 
@@ -390,7 +384,7 @@ void Meadow::update_critter(Entity& critter, float dt) {
       // Away from the dog and towards a tree: add both, then restore length 1.
       critter.speed = kSquirrelRunSpeed;
       const Tree tree = critter.climbs_left > 0
-                            ? nearest_safe_tree(feet_of(critter), run)
+                            ? nearest_safe_tree(map(), feet_of(critter), run)
                             : Tree{.direction = run, .distance = 1e9f};
       if (tree.distance < kClimbDistance) {
         --critter.climbs_left;
@@ -404,25 +398,25 @@ void Meadow::update_critter(Entity& critter, float dt) {
     }
     critter.direction = run;
   }
-  if (!walk(critter, dt)) critter.decide_in = 0;  // Bumped: think again.
+  if (!walk(map(), critter, dt)) critter.decide_in = 0;  // Bumped: think again.
 }
 
 // Spreads outwards from the dog like water, one tile at a time. Whichever tile
 // reached another first is the way back to the dog. One such search gives the
 // shortest path from everywhere, however many things are chasing.
 void Meadow::find_paths_to_dog() {
-  const int start = tile_of(dog().position);
+  const int start = tile_of(map(), dog().position);
   if (start == paths_lead_to_) return;  // Still right: the trees don't move.
   paths_lead_to_ = start;
-  toward_dog_.assign(static_cast<std::size_t>(kRows * kColumns), -1);
+  toward_dog_.assign(static_cast<std::size_t>(map().rows() * map().columns()), -1);
   toward_dog_[static_cast<std::size_t>(start)] = start;
   std::vector<int> reached{start};
   for (std::size_t i = 0; i < reached.size(); ++i) {
     // The border is all trees, so a reached tile always has four neighbors.
-    for (const int step : {1, -1, kColumns, -kColumns}) {
+    for (const int step : {1, -1, map().columns(), -map().columns()}) {
       const int neighbor = reached[i] + step;
       int& toward = toward_dog_[static_cast<std::size_t>(neighbor)];
-      if (toward >= 0 || is_solid(tile_at(neighbor % kColumns, neighbor / kColumns))) {
+      if (toward >= 0 || is_solid(map().at(neighbor % map().columns(), neighbor / map().columns()))) {
         continue;
       }
       toward = reached[i];
@@ -441,16 +435,16 @@ Vec2 Meadow::way_to_dog(const Entity& litter) const {
                      target.y + dog().direction.y * 110};
     const float distance =
         std::hypot(target.x - litter.position.x, target.y - litter.position.y);
-    if (distance > 160 && is_clear(target, ahead) &&
-        is_clear(litter.position, ahead)) {
+    if (distance > 160 && is_clear(map(), target, ahead) &&
+        is_clear(map(), litter.position, ahead)) {
       return ahead;
     }
   }
-  if (is_clear(litter.position, target)) return target;
-  const int next = toward_dog_[static_cast<std::size_t>(tile_of(litter.position))];
+  if (is_clear(map(), litter.position, target)) return target;
+  const int next = toward_dog_[static_cast<std::size_t>(tile_of(map(), litter.position))];
   if (next < 0) return litter.position;  // The dog can't be reached.
-  return {static_cast<float>(next % kColumns) * kTile,
-          static_cast<float>(next / kColumns) * kTile};
+  return {static_cast<float>(next % map().columns()) * kTile,
+          static_cast<float>(next / map().columns()) * kTile};
 }
 
 // They set off one after another, so there is always a moment to get away.
@@ -492,7 +486,7 @@ void Meadow::update_litter(Entity& litter, float dt) {
                            : 1;
     // Never overshoot, or it would jitter around its goal.
     litter.speed = std::min(litter.chase_speed * gust, std::max(distance, 1.0f) / dt);
-    walk(litter, dt);
+    walk(map(), litter, dt);
   }
 
   // Only the middle of the litter counts, so a narrow escape is an escape.
@@ -530,19 +524,25 @@ void Meadow::render_flat(engine::Renderer& renderer, float alpha) const {
   const Rect dog_rect = world_rect(dog());
   engine::Camera camera{.view = renderer.view()};
   camera.center_on(
-      {dog_rect.x + dog_rect.w / 2, dog_rect.y + dog_rect.h / 2}, kWorld);
+      {dog_rect.x + dog_rect.w / 2, dog_rect.y + dog_rect.h / 2}, map().size());
 
   // Draw back to front: each thing covers whatever was drawn before it.
   renderer.clear({});
-  for (int row = 0; row < kRows; ++row) {
-    for (int column = 0; column < kColumns; ++column) {
+  const std::vector<Spot> snowmen = snowman_spots(map());
+  for (int row = 0; row < map().rows(); ++row) {
+    for (int column = 0; column < map().columns(); ++column) {
       const Rect world = tile_rect(column, row);
       if (!camera.sees(world)) continue;
       const Rect screen = camera.to_screen(world);
-      const char tile = tile_at(column, row);
+      const char tile = map().at(column, row);
       // Trees have transparent corners, so they need grass underneath.
-      if (tile == 'T') renderer.draw_sprite(sprites_, kGrass, screen);
-      renderer.draw_sprite(sprites_, tile_sprite(tile), screen);
+      if (tile == 'T') {
+        renderer.draw_sprite(sprites_, tile_sprite('.', is_winter_), screen);
+      }
+      const bool snowman =
+          is_winter_ && std::ranges::find(snowmen, Spot{column, row}) != snowmen.end();
+      renderer.draw_sprite(sprites_, snowman ? kSnowman : tile_sprite(tile, is_winter_),
+                           screen);
     }
   }
 
@@ -585,29 +585,58 @@ void Meadow::render_flat(engine::Renderer& renderer, float alpha) const {
 void Meadow::render(engine::Renderer& renderer, double alpha) {
   const float blend = static_cast<float>(alpha);
   if (is_3d_) {
-    look_3d_.render(renderer, entities_, time_of_day_, blend);
+    look_3d_.render(renderer, track_, entities_, time_of_day_, is_winter_, blend);
   } else {
     render_flat(renderer, blend);
   }
 
+  if (is_winter_) render_snowfall(renderer);
   render_status(renderer);
   menu_ = menu_layout(renderer.view(), renderer.safe_area());
   render_menu(renderer);
+}
+
+// Every flake falls and sways at its own pace, and starts again at the top. Their
+// places follow from the time alone, so there is nothing to keep track of.
+void Meadow::render_snowfall(engine::Renderer& renderer) const {
+  constexpr int kFlakes = 170;
+  const Vec2 view = renderer.view();
+  const float seconds = dog().age;
+  // In 3D nothing else dims them at night.
+  const engine::Color light = is_3d_ ? daylight(time_of_day_) : engine::Color{255, 255, 255};
+  const auto dim = [](std::uint8_t level) {
+    return static_cast<std::uint8_t>(70 + level * 185 / 255);
+  };
+  const auto wrap = [](float at, float size) {
+    return at - std::floor(at / size) * size;
+  };
+  for (int i = 0; i < kFlakes; ++i) {
+    // Large flakes are nearer: they fall faster, and shift more as the dog runs.
+    const float near = random_at(i, 0, 81);
+    const float x = random_at(i, 1, 81) * view.x - dog().position.x * (0.6f + 0.7f * near) +
+                    14 * std::sin(seconds * (0.7f + near) + static_cast<float>(i));
+    const float y = random_at(i, 2, 81) * view.y - dog().position.y * (0.6f + 0.7f * near) +
+                    seconds * (45 + 75 * near);
+    renderer.fill_circle({wrap(x, view.x + 20) - 10, wrap(y, view.y + 20) - 10},
+                         1.1f + 2.1f * near * near,
+                         {dim(light.r), dim(light.g), dim(light.b)}, 0.45f + 0.4f * near);
+  }
 }
 
 Meadow::MenuLayout Meadow::menu_layout(Vec2 view, const Rect& safe) {
   constexpr float kWidth = 380;
   constexpr float kHeight = 56;
   const float left = (view.x - kWidth) / 2;
-  const float top = view.y / 2 - 125;
+  const float top = view.y / 2 - 161;
   const auto button = [&](float row) -> Rect {
     return {.x = left, .y = top + 25 + row * 72, .w = kWidth, .h = kHeight};
   };
   return {.open = {.x = view.x / 2 - 60, .y = safe.y + 6, .w = 120, .h = 44},
-          .panel = {.x = left - 30, .y = top, .w = kWidth + 60, .h = 250},
+          .panel = {.x = left - 30, .y = top, .w = kWidth + 60, .h = 322},
           .resume = button(0),
           .day_or_night = button(1),
-          .quit = button(2)};
+          .season = button(2),
+          .quit = button(3)};
 }
 
 void Meadow::update_menu(Vec2 tapped_at) {
@@ -615,6 +644,8 @@ void Meadow::update_menu(Vec2 tapped_at) {
     // Stay in the menu, so that you can see what it does and change your mind.
     time_of_day_ = is_night() ? 0 : 0.5f;
     is_time_fixed_ = true;
+  } else if (contains(menu_.season, tapped_at)) {
+    is_winter_ = !is_winter_;
   } else if (contains(menu_.quit, tapped_at)) {
     wants_to_quit_ = true;
   } else if (contains(menu_.resume, tapped_at) || !contains(menu_.panel, tapped_at)) {
@@ -639,6 +670,7 @@ void Meadow::render_menu(engine::Renderer& renderer) const {
   renderer.fill_rect(menu_.panel, kBoard);
   button(menu_.resume, "Resume", 3);
   button(menu_.day_or_night, is_night() ? "Make it day" : "Make it night", 3);
+  button(menu_.season, is_winter_ ? "Make it summer" : "Make it winter", 3);
   button(menu_.quit, "Quit", 3);
 }
 
@@ -650,32 +682,55 @@ void Meadow::render_status(engine::Renderer& renderer) const {
   const Rect& safe = renderer.safe_area();
   const float middle = renderer.view().x / 2;
 
+  // A dark edge all around keeps the text readable, even on snow.
+  const auto write = [&](const std::string& text, Vec2 at, float size,
+                         engine::Color color) {
+    const float edge = 0.6f * size;
+    for (const Vec2 shift : {Vec2{-edge, 0}, Vec2{edge, 0}, Vec2{0, -edge},
+                             Vec2{0, edge}, Vec2{edge, edge * 1.6f}}) {
+      renderer.draw_text(text, {at.x + shift.x, at.y + shift.y}, size, {48, 34, 26});
+    }
+    renderer.draw_text(text, at, size, color);
+  };
+
   renderer.begin_overlay();
-  renderer.draw_text(
+  write(
       "Caught " + std::to_string(caught_) + "/" + std::to_string(critters_),
       {safe.x + 180, safe.y + 16}, 3, kCream);
-  renderer.draw_text("Tummy aches " + std::to_string(tummy_aches_) + "/" +
+  write("Tummy aches " + std::to_string(tummy_aches_) + "/" +
                          std::to_string(kMaxTummyAches),
-                     {safe.x + safe.w - 220, safe.y + 16}, 3,
+                     {safe.x + safe.w - 200, safe.y + 16}, 3,
                      tummy_aches_ > 0 ? kAlarm : kCream);
 
   if (phase_ == Phase::kPlaying) {
     if (safe_for_ > 0) {
-      renderer.draw_text(touched_by_ == Kind::kBreadBag
+      write(touched_by_ == Kind::kBreadBag
                              ? "Ugh, a bread bag!"
                              : "Ugh, wrapping paper!",
                          {middle, safe.y + 90}, 3, kAlarm);
     }
-    if (is_touch_ && !has_run_) {
-      renderer.draw_text("Drag anywhere to run", {middle, safe.y + 90}, 3, kCream);
+    if (!has_run_) {
+      write(
+          "Track " + std::to_string(track_ + 1) + ": " + std::string(map().name),
+          {middle, safe.y + 90}, 4, kCream);
+      write(is_touch_ ? "Drag anywhere to run" : "Arrows or WASD to run",
+                         {middle, safe.y + 140}, 2, kCream);
     }
     return;
   }
-  const bool won = phase_ == Phase::kWon;
-  renderer.draw_text(won ? "Good dog!" : "Off to the vet!", {middle, 130}, 6,
-                     won ? kCream : kAlarm);
-  renderer.draw_text(is_touch_ ? "Tap to play again" : "Press Space to play again",
-                     {middle, 195}, 2, kCream);
+  std::string title = "Good dog!";
+  std::string next = " to play again";
+  if (phase_ == Phase::kTrackDone) {
+    title = "Track " + std::to_string(track_ + 1) + " done!";
+    next = " for " + std::string(kTracks[track_ + 1].name);
+  } else if (phase_ == Phase::kAtTheVet) {
+    title = "Off to the vet!";
+    next = " to try this track again";
+  }
+  write(title, {middle, 130}, 6,
+                     phase_ == Phase::kAtTheVet ? kAlarm : kCream);
+  write((is_touch_ ? "Tap" : "Press Space") + next, {middle, 195}, 3,
+                     kCream);
 }
 
 }  // namespace game

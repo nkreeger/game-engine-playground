@@ -1,0 +1,95 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+  <group android:pivotX="54" android:pivotY="54" android:scaleX="0.86"
+      android:scaleY="0.86" android:translateY="-1.5">
+  <!-- White neck and chest -->
+  <path android:pathData="M14,122C16,94 28,82 33,62H75C80,82 92,94 94,122Z"
+      android:fillColor="#FFFFFF"
+      android:strokeColor="#3B211A" android:strokeWidth="1.8"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <!-- Brown patch -->
+  <path android:pathData="M15.5,112C18,95 26,85 33,81C37,88 35,104 29,122H14.9Z"
+      android:fillColor="#6E4130" />
+  <!-- Flecks -->
+  <path android:pathData="M38.9,92a1.1,1.6 0 1,0 2.2,0a1.1,1.6 0 1,0 -2.2,0ZM65.8,91a1.2,1.7 0 1,0 2.4,0a1.2,1.7 0 1,0 -2.4,0ZM72,97a1,1.4 0 1,0 2,0a1,1.4 0 1,0 -2,0ZM65.1,103a0.9,1.3 0 1,0 1.8,0a0.9,1.3 0 1,0 -1.8,0ZM78.1,94a0.9,1.2 0 1,0 1.8,0a0.9,1.2 0 1,0 -1.8,0ZM44,104a1,1.4 0 1,0 2,0a1,1.4 0 1,0 -2,0Z"
+      android:fillColor="#6E4130" />
+  <!-- Blue collar -->
+  <path android:pathData="M31,67C37,84 71,84 77,67L79,74C73,93 35,93 29,74Z"
+      android:fillColor="#3563C4"
+      android:strokeColor="#3B211A" android:strokeWidth="1.6"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <!-- Its gray box -->
+  <path android:pathData="M69,79L78,68C80,67 82,69 82,71C82,78 78,85 73,88C70,89 67,82 69,79Z"
+      android:fillColor="#5C626B"
+      android:strokeColor="#3B211A" android:strokeWidth="1.6"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <!-- Ears -->
+  <path android:pathData="M35,28C24,31 18,46 18,60C18,70 29,72 34,63C38,55 39,42 38,34Z"
+      android:fillColor="#4F2C20"
+      android:strokeColor="#3B211A" android:strokeWidth="1.8"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <path android:pathData="M73,28C84,31 90,44 89,56C88,65 79,67 74,60C70,53 69,42 70,34Z"
+      android:fillColor="#4F2C20"
+      android:strokeColor="#3B211A" android:strokeWidth="1.8"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <!-- Head -->
+  <path android:pathData="M54,19C70,19 78,28 78,42C78,55 74,67 66,72C60,76 48,76 42,72C34,67 30,55 30,42C30,28 38,19 54,19Z"
+      android:fillColor="#7A4A35"
+      android:strokeColor="#3B211A" android:strokeWidth="1.8"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <!-- Darker around the eyes -->
+  <path android:pathData="M36.8,36.5a6.4,6.2 0 1,0 12.8,0a6.4,6.2 0 1,0 -12.8,0ZM58.4,36.5a6.4,6.2 0 1,0 12.8,0a6.4,6.2 0 1,0 -12.8,0Z"
+      android:fillColor="#5E3526" />
+  <!-- Open mouth -->
+  <path android:pathData="M37,56C38,69 46,75 54,75C62,75 70,69 71,56C64,62 44,62 37,56Z"
+      android:fillColor="#6B1F2A"
+      android:strokeColor="#3B211A" android:strokeWidth="1.6"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <!-- Lower teeth -->
+  <path android:pathData="M41.5,62L43.6,66.5L45.8,63.5ZM66.5,62L64.4,66.5L62.2,63.5Z"
+      android:fillColor="#FFFDF2" />
+  <!-- Tongue -->
+  <path android:pathData="M45.5,62C46,71 43,79 45,86C47,93 61,93 63,86C65,79 62,71 62.5,62C58,59 50,59 45.5,62Z"
+      android:fillColor="#F48FA5"
+      android:strokeColor="#3B211A" android:strokeWidth="1.6"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <path android:pathData="M54,64C54.6,71 53.6,77 54,84"
+      android:strokeColor="#D9667F" android:strokeWidth="1.5"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <!-- White muzzle -->
+  <path android:pathData="M54,35C62,35 66,41 69,48C73,56 69,63 62,63C58,63 55,61 54,59C53,61 50,63 46,63C39,63 35,56 39,48C42,41 46,35 54,35Z"
+      android:fillColor="#F7F1EA"
+      android:strokeColor="#3B211A" android:strokeWidth="1.6"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <!-- Whisker spots -->
+  <path android:pathData="M42.7,54.5a0.8,0.8 0 1,0 1.6,0a0.8,0.8 0 1,0 -1.6,0ZM45.7,57.5a0.8,0.8 0 1,0 1.6,0a0.8,0.8 0 1,0 -1.6,0ZM41.5,58a0.8,0.8 0 1,0 1.6,0a0.8,0.8 0 1,0 -1.6,0ZM63.7,54.5a0.8,0.8 0 1,0 1.6,0a0.8,0.8 0 1,0 -1.6,0ZM60.7,57.5a0.8,0.8 0 1,0 1.6,0a0.8,0.8 0 1,0 -1.6,0ZM64.9,58a0.8,0.8 0 1,0 1.6,0a0.8,0.8 0 1,0 -1.6,0Z"
+      android:fillColor="#A58878" />
+  <!-- Nose -->
+  <path android:pathData="M54,39.5C61,39.5 63.5,42.5 63.5,45.5C63.5,50 58,53.5 54,53.5C50,53.5 44.5,50 44.5,45.5C44.5,42.5 47,39.5 54,39.5Z"
+      android:fillColor="#5A3532"
+      android:strokeColor="#3B211A" android:strokeWidth="1.6"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <path android:pathData="M54,53.5V59"
+      android:strokeColor="#3B211A" android:strokeWidth="1.6"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <path android:pathData="M48.9,47.6a1.7,1.4 0 1,0 3.4,0a1.7,1.4 0 1,0 -3.4,0ZM55.7,47.6a1.7,1.4 0 1,0 3.4,0a1.7,1.4 0 1,0 -3.4,0Z"
+      android:fillColor="#2A1512" />
+  <path android:pathData="M48.1,42.6a3.4,1.1 0 1,0 6.8,0a3.4,1.1 0 1,0 -6.8,0Z"
+      android:fillColor="#A27A74" />
+  <!-- Amber eyes -->
+  <path android:pathData="M38.9,36.5a4.1,4.3 0 1,0 8.2,0a4.1,4.3 0 1,0 -8.2,0ZM60.9,36.5a4.1,4.3 0 1,0 8.2,0a4.1,4.3 0 1,0 -8.2,0Z"
+      android:fillColor="#D08A35"
+      android:strokeColor="#3B211A" android:strokeWidth="1.4"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  <path android:pathData="M41,36.7a2.4,2.7 0 1,0 4.8,0a2.4,2.7 0 1,0 -4.8,0ZM62.2,36.7a2.4,2.7 0 1,0 4.8,0a2.4,2.7 0 1,0 -4.8,0Z"
+      android:fillColor="#1D0F0B" />
+  <path android:pathData="M43.4,35.3a1,1 0 1,0 2,0a1,1 0 1,0 -2,0ZM64.6,35.3a1,1 0 1,0 2,0a1,1 0 1,0 -2,0Z"
+      android:fillColor="#FFFFFF" />
+  <!-- Eyebrows -->
+  <path android:pathData="M37.8,30.2C40,27.6 44,27.4 46.4,29M70.2,30.2C68,27.6 64,27.4 61.6,29"
+      android:strokeColor="#3B211A" android:strokeWidth="1.7"
+      android:strokeLineCap="round" android:strokeLineJoin="round" />
+  </group>
+</vector>

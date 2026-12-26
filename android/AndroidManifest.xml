@@ -12,7 +12,8 @@
   <!-- We don't tell Android that this is a game. If we did, an unfolded phone would
        show it between black bars, instead of letting it fill the screen. -->
   <application
-      android:label="Pointer"
+      android:label="Spec-Mac"
+      android:icon="@mipmap/ic_launcher"
       android:hasCode="true"
       android:extractNativeLibs="false"
       android:theme="@android:style/Theme.NoTitleBar.Fullscreen">

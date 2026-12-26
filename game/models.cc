@@ -14,9 +14,9 @@ namespace {
 using engine::Mesh;
 using engine::Vec3;
 
-constexpr Vec3 kLiver{0.33f, 0.19f, 0.13f};
-constexpr Vec3 kDarkLiver{0.24f, 0.13f, 0.09f};
-constexpr Vec3 kWhite{0.80f, 0.76f, 0.70f};
+constexpr Vec3 kLiver{0.21f, 0.13f, 0.10f};
+constexpr Vec3 kDarkLiver{0.16f, 0.095f, 0.075f};
+constexpr Vec3 kWhite{0.80f, 0.78f, 0.75f};
 constexpr Vec3 kBlack{0.05f, 0.04f, 0.04f};
 
 Vec3 mix(Vec3 a, Vec3 b, float t) {
@@ -31,17 +31,71 @@ void add_pair(std::vector<Lump>& lumps, Lump lump) {
   lumps.push_back(lump);
 }
 
-// A pointer's white coat is covered in small liver-colored flecks.
-void add_flecks(Mesh& mesh) {
+// Spec's coat. Painting it onto the finished shape, rather than coloring the lumps,
+// allows sharp edges and spots of any size.
+
+// 1 inside a round spot, 0 outside. Space is cut into cells with one spot each, at a
+// random place and of a random size. `amount` is the share of cells that get one.
+float spots(Vec3 p, float cell, float amount, int salt) {
+  const std::array<int, 3> at{static_cast<int>(std::floor(p.x / cell)),
+                              static_cast<int>(std::floor(p.y / cell)),
+                              static_cast<int>(std::floor(p.z / cell))};
+  float cover = 0;
+  for (int i = 0; i < 27; ++i) {
+    const std::array<int, 3> c{at[0] + i % 3 - 1, at[1] + i / 3 % 3 - 1,
+                               at[2] + i / 9 - 1};
+    const auto random = [&](int n) {
+      return random_at(c[0] + 101 * c[2], c[1], salt + n);
+    };
+    if (random(0) > amount) continue;
+    const float distance =
+        std::hypot(p.x - (static_cast<float>(c[0]) + random(1)) * cell,
+                   p.y - (static_cast<float>(c[1]) + random(2)) * cell,
+                   p.z - (static_cast<float>(c[2]) + random(3)) * cell);
+    const float radius = cell * (0.2f + 0.28f * random(4));
+    cover = std::max(cover, std::clamp((radius - distance) / 0.25f + 0.5f, 0.0f, 1.0f));
+  }
+  return cover;
+}
+
+// 1 inside a large patch, 0 outside, with a slightly wobbly edge.
+float patch(Vec3 p, Vec3 center, Vec3 radius) {
+  const float distance =
+      std::hypot((p.x - center.x) / radius.x, (p.y - center.y) / radius.y,
+                 (p.z - center.z) / radius.z);
+  const float wobble =
+      0.55f * (smooth_noise(p.x / 2.6f + p.z * 0.3f, p.y / 2.6f, 41) - 0.5f);
+  return std::clamp((1 - distance + wobble) * 9 + 0.5f, 0.0f, 1.0f);
+}
+
+bool is_white(Vec3 color) { return color.x > 0.7f && color.z > 0.6f; }
+
+void paint_body(Mesh& mesh) {
   for (engine::MeshVertex& v : mesh.vertices) {
-    if (v.color.x < 0.6f) continue;
-    const float fleck =
-        smooth_noise(v.position.x / 1.3f + v.position.z * 0.7f,
-                     v.position.y / 1.3f + v.position.z * 0.5f, 31);
-    const float patch = smooth_noise(v.position.x / 9 + 3, v.position.y / 9, 32);
-    const float amount =
-        std::clamp((fleck - 0.62f + 0.3f * (patch - 0.5f)) * 5, 0.0f, 0.85f);
-    v.color = mix(v.color, kLiver, amount);
+    if (!is_white(v.color)) continue;
+    const Vec3 p = v.position;
+    float brown = 0;
+    // A big patch over each hip, a small one on the back.
+    brown = std::max(brown, patch(p, {-13.8f, 24, 4.6f}, {6.3f, 6.4f, 6}));
+    brown = std::max(brown, patch(p, {-14.3f, 24, -4.6f}, {5.8f, 6.8f, 6}));
+    brown = std::max(brown, patch(p, {-3.2f, 28, 1}, {2.9f, 2.4f, 2.6f}));
+    // Flecks: dense over the shoulders and around the patches, few on the ribs.
+    const float shoulders = std::clamp(1 - std::hypot(p.x - 9, p.y - 27) / 7, 0.0f, 1.0f);
+    const float back = std::clamp(1 - std::hypot(p.x + 6, p.y - 28) / 6, 0.0f, 1.0f);
+    const float low_down = std::clamp((19 - p.y) / 4, 0.0f, 1.0f);
+    brown = std::max(brown, spots(p, 1.15f,
+                                  0.13f + 0.45f * std::max({shoulders, back, low_down}),
+                                  50));
+    v.color = mix(v.color, kLiver, brown * 0.95f);
+  }
+}
+
+// Legs get more speckled towards the paws, which are mostly brown.
+void paint_leg(Mesh& mesh, int salt) {
+  for (engine::MeshVertex& v : mesh.vertices) {
+    const float down = std::clamp(-v.position.y / 14, 0.0f, 1.0f);
+    v.color = mix(v.color, kLiver,
+                  spots(v.position, 1.0f, 0.25f + 0.75f * down, salt) * 0.9f);
   }
 }
 
@@ -122,48 +176,137 @@ void add_foliage(Mesh& mesh, const std::vector<Crown>& crowns, Vec3 middle,
 
 }  // namespace
 
+// Spec, a real German shorthaired pointer: a dark liver head on a white neck, a deep
+// chest, a narrow waist, and a long tail held straight out.
 Mesh make_dog() {
+  constexpr Vec3 kCollar{0.07f, 0.20f, 0.88f};
+  constexpr Vec3 kTongue{0.88f, 0.42f, 0.46f};
+  constexpr Vec3 kAmber{0.55f, 0.34f, 0.12f};
   std::vector<Lump> lumps{
-      {{9, 21, 0}, {2, 21.5f, 0}, 7.2f, 7, kWhite},              // Chest.
-      {{2, 22, 0}, {-11, 23.5f, 0}, 6.4f, 5, kWhite},            // Belly.
-      {{-5, 25, 0}, {-9, 25, 0}, 4.6f, 4.6f, kLiver},            // Saddle.
-      {{-12, 23.5f, 0}, {-16, 22.5f, 0}, 5.6f, 5, kLiver},       // Rump.
-      {{11, 24.5f, 0}, {17.5f, 32, 0}, 5, 3.7f, kLiver},         // Neck.
-      {{19, 35.5f, 0}, {22, 35.6f, 0}, 4.5f, 3.9f, kLiver},      // Head.
-      {{24, 34.6f, 0}, {30, 33.4f, 0}, 2.7f, 2, kLiver},         // Muzzle.
-      {{-18, 25, 0}, {-26, 30, 0}, 1.5f, 0.9f, kLiver},          // Docked tail.
-      {{13.8f, 27.7f, 0}, {15, 29.1f, 0}, 5, 4.7f, {0.95f, 0.42f, 0.08f}, false},
-      {{31.6f, 34.2f, 0}, {31.9f, 34.1f, 0}, 1.25f, 1.1f, kBlack, false},
+      {{8.5f, 21.3f, 0}, {2, 22, 0}, 6.7f, 6.3f, kWhite},        // Chest.
+      {{2, 22.6f, 0}, {-9, 24, 0}, 5.8f, 4.1f, kWhite},          // Waist.
+      {{-11.5f, 23.8f, 0}, {-15, 23, 0}, 5, 4.6f, kWhite},       // Rump.
+      {{10.5f, 24.5f, 0}, {16.6f, 32, 0}, 4.7f, 3.3f, kWhite},   // Neck.
+      {{18.6f, 36, 0}, {21.6f, 36, 0}, 4.2f, 3.6f, kLiver},      // Head.
+      {{20, 33.6f, 0}, {23, 33.4f, 0}, 2.9f, 2.4f, kLiver},      // Cheeks.
+      {{23.5f, 35.2f, 0}, {30.2f, 34.2f, 0}, 2.5f, 1.8f, kLiver},   // Muzzle.
+      {{22.5f, 32, 0}, {27.6f, 30.6f, 0}, 1.5f, 1, kLiver},      // Lower jaw.
+      {{-18, 25.4f, 0}, {-34, 28.5f, 0}, 1.55f, 0.75f, kLiver},  // Tail.
+      {{24.5f, 32.2f, 0.4f}, {28.4f, 31.4f, 0.7f}, 0.9f, 1, kTongue, false},
+      {{28.4f, 31.4f, 0.7f}, {29.2f, 28.4f, 1}, 1, 1.15f, kTongue, false},
+      {{13.9f, 28.5f, 0}, {14.3f, 29, 0}, 4.45f, 4.35f, kCollar, false},
+      // The box on it hangs under the throat.
+      {{17.6f, 25.7f, 1.4f}, {17.6f, 25.7f, -1.4f}, 1.5f, 1.5f,
+       {0.80f, 0.80f, 0.78f}, false},
+      {{31.6f, 34.9f, 0}, {31.8f, 34.7f, 0}, 1.15f, 1.05f, kBlack, false},
   };
-  add_pair(lumps, {{-14, 21, 3.6f}, {-15, 15, 4}, 4.6f, 3, kWhite});   // Thigh.
-  add_pair(lumps, {{8, 20, 4}, {8, 15, 4}, 3.9f, 2.6f, kWhite});       // Shoulder.
-  add_pair(lumps, {{18.3f, 37.6f, 3.9f}, {17.6f, 30.5f, 5.6f}, 1.3f, 2.2f,
-                   kDarkLiver, false});                                // Ear.
-  add_pair(lumps, {{23.6f, 37, 2.9f}, {23.7f, 37, 3}, 0.85f, 0.85f, kBlack, false});
-  Mesh mesh = sculpt(lumps, 0.8f, 3);
-  add_flecks(mesh);
+  add_pair(lumps, {{-13.6f, 21.5f, 3.2f}, {-14.6f, 15, 3.7f}, 4.5f, 2.7f, kWhite});
+  add_pair(lumps, {{8, 20.5f, 3.6f}, {8, 15, 3.9f}, 3.8f, 2.4f, kWhite});
+  // Ears: set high, wide at the bottom.
+  add_pair(lumps, {{18, 37.8f, 3.5f}, {16, 30.6f, 4.9f}, 1.5f, 2.6f, kDarkLiver, false});
+  add_pair(lumps, {{22.9f, 37.1f, 2.5f}, {23, 37.1f, 2.5f}, 1.05f, 1.05f, kAmber,
+                   false});
+  add_pair(lumps, {{23.1f, 37.2f, 3}, {23.2f, 37.2f, 3}, 0.75f, 0.75f, kBlack,
+                   false});
+  Mesh mesh = sculpt(lumps, 0.42f, 2.6f);
+  paint_body(mesh);
   return mesh;
 }
 
 Mesh make_dog_front_leg() {
   const std::array<Lump, 3> lumps{
-      {{{0, 0, 0}, {0.3f, -7, 0}, 2.4f, 1.7f, kWhite},
-       {{0.3f, -7, 0}, {0, -13.5f, 0}, 1.7f, 1.35f, kWhite},
-       {{0.3f, -14.2f, 0}, {2.2f, -14.3f, 0}, 1.5f, 1.4f, kWhite}}};
-  Mesh mesh = sculpt(lumps, 0.7f, 1.5f);
-  add_flecks(mesh);
+      {{{0, 0, 0}, {0.3f, -7, 0}, 2.3f, 1.55f, kWhite},
+       {{0.3f, -7, 0}, {0, -13.5f, 0}, 1.55f, 1.2f, kWhite},
+       {{0.3f, -14.2f, 0}, {2.4f, -14.4f, 0}, 1.4f, 1.3f, kWhite}}};
+  Mesh mesh = sculpt(lumps, 0.4f, 1.5f);
+  paint_leg(mesh, 60);
   return mesh;
 }
 
 Mesh make_dog_hind_leg() {
   // The hock points backwards, which is what makes it look like a dog.
   const std::array<Lump, 3> lumps{
-      {{{0, 0, 0}, {-3.6f, -7, 0}, 2.8f, 1.8f, kWhite},
-       {{-3.6f, -7, 0}, {-2.2f, -13.5f, 0}, 1.7f, 1.35f, kWhite},
-       {{-1.9f, -14.2f, 0}, {0, -14.3f, 0}, 1.5f, 1.4f, kWhite}}};
-  Mesh mesh = sculpt(lumps, 0.7f, 1.5f);
-  add_flecks(mesh);
+      {{{0, 0, 0}, {-3.6f, -7, 0}, 2.7f, 1.6f, kWhite},
+       {{-3.6f, -7, 0}, {-2.2f, -13.5f, 0}, 1.55f, 1.2f, kWhite},
+       {{-1.9f, -14.2f, 0}, {0.2f, -14.4f, 0}, 1.4f, 1.3f, kWhite}}};
+  Mesh mesh = sculpt(lumps, 0.4f, 1.5f);
+  paint_leg(mesh, 70);
   return mesh;
+}
+
+Mesh make_snowman(int variant) {
+  constexpr Vec3 kSnow{0.80f, 0.84f, 0.90f};
+  constexpr Vec3 kCoal{0.06f, 0.06f, 0.07f};
+  constexpr Vec3 kCarrot{0.92f, 0.42f, 0.08f};
+  constexpr Vec3 kStick{0.30f, 0.20f, 0.12f};
+  constexpr Vec3 kScarf{0.80f, 0.12f, 0.12f};
+  constexpr Vec3 kHat{0.12f, 0.12f, 0.16f};
+  std::vector<Lump> lumps;
+  const auto dot = [&](float x, float y, float z, float size, Vec3 color) {
+    lumps.push_back({{x, y, z}, {x + 0.1f, y, z}, size, size, color, false});
+  };
+  const auto stick = [&](Vec3 from, Vec3 to, float size, Vec3 color) {
+    lumps.push_back({from, to, size, size * 0.7f, color, false});
+  };
+  // They all face +x.
+  if (variant % 3 == 0) {
+    // Leaning over, cross-eyed, with a hat that is about to fall off.
+    lumps.push_back({{0, 13, 0}, {0, 13, 0}, 16, 16, kSnow});
+    lumps.push_back({{0, 34, 2}, {0, 34, 2}, 11.5f, 11.5f, kSnow});
+    lumps.push_back({{1, 50, 5}, {1, 50, 5}, 8.5f, 8.5f, kSnow});
+    // Bulging eyes, looking at the nose. We see it from above, so they sit high.
+    dot(7.2f, 55.5f, 1.9f, 2.9f, {0.95f, 0.95f, 0.95f});
+    dot(7.2f, 55.5f, 8.1f, 2.9f, {0.95f, 0.95f, 0.95f});
+    dot(9.2f, 56.3f, 3.3f, 1.5f, kCoal);
+    dot(9.2f, 56.3f, 6.7f, 1.5f, kCoal);
+    lumps.push_back({{9, 51, 5}, {21, 50, 6}, 2.1f, 0.6f, kCarrot, false});
+    for (int i = 0; i < 6; ++i) {  // A grin.
+      const float side = -4.2f + 1.7f * static_cast<float>(i);
+      dot(9.4f - 0.07f * side * side, 46.4f + 0.13f * side * side, 5 + side, 0.9f, kCoal);
+    }
+    for (const float y : {28.0f, 34.0f, 40.0f}) dot(11.3f, y, 2, 1.2f, kCoal);
+    lumps.push_back({{0, 42.5f, 1}, {0, 42.6f, 5.5f}, 8, 8, kScarf, false});
+    stick({7, 41, 7}, {11, 28, 9}, 2.2f, kScarf);
+    stick({0, 37, 12}, {4, 50, 27}, 1, kStick);  // Waving.
+    stick({3.5f, 48, 25}, {7, 54, 24}, 0.7f, kStick);
+    stick({0, 36, -9}, {5, 24, -22}, 1, kStick);
+    // Far back on its head, and slipping off to one side.
+    lumps.push_back({{-5, 57, 9}, {-5.5f, 57.8f, 9.6f}, 6.8f, 6.8f, kHat, false});
+    lumps.push_back({{-6, 60, 11}, {-9, 66, 15}, 4.8f, 5, kHat, false});
+  } else if (variant % 3 == 1) {
+    // Upside down on two sticks, with its hat on the ground next to it.
+    lumps.push_back({{0, 17, 0}, {0, 17, 0}, 8, 8, kSnow});
+    lumps.push_back({{0, 32, 0}, {0, 32, 0}, 11, 11, kSnow});
+    lumps.push_back({{-1, 52, 1}, {-1, 52, 1}, 15, 15, kSnow});
+    dot(7.4f, 14, -3, 1.2f, kCoal);
+    dot(7.4f, 14, 3, 1.2f, kCoal);
+    lumps.push_back({{7, 17, 0}, {18, 16, -1}, 1.8f, 0.5f, kCarrot, false});
+    dot(7, 21, 0, 1.8f, kCoal);  // "Oh!"
+    for (const float y : {28.0f, 34.0f, 40.0f}) dot(10.8f, y, 0, 1.2f, kCoal);
+    for (const float side : {-1.0f, 1.0f}) {
+      stick({0, 27, 9 * side}, {2, 0, 18 * side}, 1.2f, kStick);
+      stick({2, 1, 18 * side}, {7, 0, 20 * side}, 0.8f, kStick);
+      stick({0, 64, 6 * side}, {4, 74, 11 * side}, 2.4f, kHat);  // Boots.
+      stick({4, 74, 11 * side}, {9, 74.5f, 12 * side}, 2.4f, kHat);
+    }
+    stick({12, 1, -31}, {12, 1.5f, -31}, 8, kHat);
+    lumps.push_back({{12, 3, -31}, {13, 10, -30}, 5.5f, 6, kHat, false});
+  } else {
+    // Spec, sitting up, with his collar and a stick to fetch.
+    lumps.push_back({{-6, 10, 0}, {-3, 14, 0}, 14, 12, kSnow});
+    lumps.push_back({{0, 22, 0}, {4, 32, 0}, 9.5f, 7, kSnow});
+    lumps.push_back({{5, 44, 0}, {7, 44, 0}, 8.5f, 8, kSnow});
+    lumps.push_back({{12, 42, 0}, {20, 40.5f, 0}, 4.6f, 3.4f, kSnow});
+    add_pair(lumps, {{8, 20, 5}, {10, 2, 5.5f}, 3.6f, 3.4f, kSnow});
+    add_pair(lumps, {{-6, 6, 11}, {4, 3, 13}, 5.5f, 3.6f, kSnow});
+    add_pair(lumps, {{3, 50, 7}, {0, 37, 11}, 2.4f, 4, {0.33f, 0.22f, 0.17f}, false});
+    add_pair(lumps, {{13, 48, 4}, {13.1f, 48, 4}, 1.4f, 1.4f, kCoal, false});
+    dot(23.3f, 41.5f, 0, 1.9f, kCoal);
+    lumps.push_back({{3.2f, 33.5f, 0}, {4, 35, 0}, 8.3f, 8.2f, {0.07f, 0.20f, 0.88f}, false});
+    stick({18, 36.5f, -15}, {18.5f, 37, 14}, 1.4f, kStick);
+    lumps.push_back({{-18, 8, 0}, {-32, 17, 0}, 3, 1.6f, kSnow});
+  }
+  return sculpt(lumps, 0.9f, 3);
 }
 
 Mesh make_rabbit() {

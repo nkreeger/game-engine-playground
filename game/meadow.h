@@ -1,10 +1,13 @@
 #pragma once
 
+#include <cstddef>
+#include <optional>
 #include <random>
 #include <vector>
 
 #include "engine/app.h"
 #include "engine/geometry.h"
+#include "game/map.h"
 #include "game/meadow_3d.h"
 
 namespace game {
@@ -50,8 +53,9 @@ struct Entity {
 };
 
 // A dog chases rabbits and squirrels around a little world, larger than the
-// screen, while bread bags and wrapping paper chase the dog. It can be drawn from straight above or in
-// 3D. The rules don't know or care which.
+// screen, while bread bags and wrapping paper chase the dog. Catching them all leads
+// to the next track, which is larger. It can be drawn from straight above or in 3D.
+// The rules don't know or care which.
 class Meadow : public engine::Game {
  public:
   static constexpr float kViewWidth = 960;
@@ -63,9 +67,12 @@ class Meadow : public engine::Game {
   static constexpr float kDayLength = 60;  // Seconds from one noon to the next.
   static constexpr int kMaxTummyAches = 3;  // This many touches end the game.
 
-  enum class Phase { kPlaying, kWon, kAtTheVet };
+  // kTrackDone leads to the next track, and kWon, after the last one, to the first.
+  // kAtTheVet leads to another try at the same track.
+  enum class Phase { kPlaying, kTrackDone, kWon, kAtTheVet };
 
-  explicit Meadow(engine::Vec2 dog_start = {10 * kTileSize, 8 * kTileSize});
+  // `track` is an index in kTracks. Without `dog_start`, the map decides.
+  explicit Meadow(std::size_t track = 0, std::optional<engine::Vec2> dog_start = {});
 
   void load(engine::Renderer& renderer) override;
   void update(const engine::Input& input, double dt) override;
@@ -75,6 +82,8 @@ class Meadow : public engine::Game {
   Phase phase() const { return phase_; }
   const std::vector<Entity>& entities() const { return entities_; }
   const Entity& dog() const { return entities_.front(); }
+  std::size_t track() const { return track_; }
+  const Map& map() const { return kTracks[track_]; }
   int caught() const { return caught_; }
   int tummy_aches() const { return tummy_aches_; }
   bool is_3d() const { return is_3d_; }
@@ -85,24 +94,24 @@ class Meadow : public engine::Game {
     engine::Rect panel;
     engine::Rect resume;
     engine::Rect day_or_night;
+    engine::Rect season;
     engine::Rect quit;
   };
   static MenuLayout menu_layout(engine::Vec2 view, const engine::Rect& safe);
+  bool is_winter() const { return is_winter_; }
   bool is_menu_open() const { return is_menu_open_; }
   // How far into the day we are: 0 is noon, 0.5 is midnight, 1 is noon again.
   float time_of_day() const { return time_of_day_; }
   // The color of the light everywhere outdoors at that time.
   static engine::Color daylight(float time_of_day);
 
-  // Whether trees or water would stop a walker standing at `position`.
-  static bool is_blocked(engine::Vec2 position);
-
  private:
-  void restart();
+  void start_track(std::size_t track);
   void update_menu(engine::Vec2 tapped_at);
   void render_menu(engine::Renderer& renderer) const;
   bool is_night() const { return time_of_day_ > 0.32f && time_of_day_ < 0.74f; }
   void render_flat(engine::Renderer& renderer, float alpha) const;
+  void render_snowfall(engine::Renderer& renderer) const;
   void render_status(engine::Renderer& renderer) const;
   void update_dog(Entity& dog, const engine::Input& input, float dt);
   void update_critter(Entity& critter, float dt);
@@ -113,7 +122,8 @@ class Meadow : public engine::Game {
   void update_sparkle(Entity& sparkle, float dt);
   void wander(Entity& walker, float speed);
 
-  engine::Vec2 dog_start_;
+  std::size_t track_ = 0;
+  std::optional<engine::Vec2> dog_start_;  // Only for the track we began with.
   Phase phase_ = Phase::kPlaying;
   // The dog is always first: it is added first and never removed.
   std::vector<Entity> entities_;
@@ -135,6 +145,7 @@ class Meadow : public engine::Game {
   bool is_3d_ = true;  // Tab switches.
   float time_of_day_ = 0;
   bool is_time_fixed_ = false;  // Once the player has picked day or night.
+  bool is_winter_ = false;      // Only changes how things look.
   bool is_menu_open_ = false;   // Everything stands still meanwhile.
   bool wants_to_quit_ = false;
   // Taps are checked against the buttons as last drawn.

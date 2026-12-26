@@ -62,8 +62,9 @@ cp assets/sprites.png "$OUT/stage/assets/assets/"
 chmod -R u+w "$OUT/stage"
 "$TOOLS/d8" --release --min-api 36 --lib "$PLATFORM" --output "$OUT/stage" \
   "$(file classes.jar)"
+"$TOOLS/aapt2" compile --dir android/res -o "$OUT/res.zip"  # The icon.
 "$TOOLS/aapt2" link -o "$OUT/unaligned.apk" -I "$PLATFORM" \
-  --manifest android/AndroidManifest.xml
+  --manifest android/AndroidManifest.xml "$OUT/res.zip"
 # -0: libraries are stored uncompressed, so Android can load them straight from
 # the APK.
 (cd "$OUT/stage" && zip -q -r -0 ../unaligned.apk lib && zip -q -r ../unaligned.apk classes*.dex assets)

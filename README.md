@@ -4,11 +4,16 @@ A small game engine, built step by step to learn how engines and GPU rendering w
 It's written in C++20 with [SDL3](https://libsdl.org) and Bazel, and runs on macOS
 (Metal) and Android (Vulkan).
 
-![The dog game](docs/screenshot.png)
+![Spec-Mac](docs/screenshot.png)
 
-You're a German shorthaired pointer. Catch all the rabbits and squirrels, and stay
+The main game is **Spec-Mac**. You're a German shorthaired pointer. Catch all the rabbits and squirrels, and stay
 clear of the bread bags and wrapping paper that chase you: the third touch means a
-trip to the vet.
+trip to the vet. Catching all eight leads to the next of three tracks, each larger than
+the last.
+
+The menu switches between summer and winter:
+
+![Winter, with snowmen](docs/winter.png)
 
 ## Run it on a Mac
 
@@ -16,17 +21,18 @@ You need Apple's Command Line Tools (`xcode-select --install`) and
 [Bazelisk](https://github.com/bazelbuild/bazelisk).
 
 ```
-bazel run -c opt //app            # the dog game
+bazel run -c opt //app            # Spec-Mac
+bazel run -c opt //app -- --track 3    # start on a later track
 bazel run -c opt //app -- pong    # Pong
 bazel test //...
 ```
 
-| Dog game | |
+| Spec-Mac | |
 |---|---|
 | Arrows or WASD | Run |
 | Tab | Switch between 2D and 3D |
 | Space | Hold to speed up time, or play again |
-| Menu button | Pause, switch day and night, quit |
+| Menu button | Pause, switch day and night or summer and winter, quit |
 | Esc | Quit |
 
 ## Run it on Android
@@ -48,7 +54,7 @@ Drag anywhere to run, and tap to play again.
 |---|---|
 | `engine/` | Game loop, input, touch, and the renderer that games use |
 | `gpu/` | The rendering pipeline on SDL's GPU API, its shaders, and the demos below |
-| `game/` | The dog game and Pong |
+| `game/` | Spec-Mac and Pong |
 | `app/`, `android/` | Entry points for each platform |
 | `assets/` | The sprite sheet, and the script that draws it |
 

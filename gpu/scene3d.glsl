@@ -66,7 +66,7 @@ layout(set = 3, binding = 0) uniform Frame {
   vec3 sky;
   float shadow_offset;
   vec3 bounce;
-  float unused1;
+  float snow;
   vec3 horizon;
   float unused2;
   Lamp lamps[32];
@@ -134,6 +134,7 @@ layout(set = 3, binding = 1) uniform Material {
   float shine;
   float glow;
   int two_sided;
+  int catches_snow;
 } material;
 
 void main() {
@@ -145,7 +146,17 @@ void main() {
 
   const vec3 p = in_world / material.grain_size;
   const float speckle = noise(p) * 0.6 + noise(p * 3.1) * 0.4 - 0.5;
-  const vec3 color = in_color * (1 + 2 * material.grain * speckle);
+  vec3 color = in_color * (1 + 2 * material.grain * speckle);
+
+  if (material.catches_snow != 0 && frame.snow > 0) {
+    const float trodden =
+        smoothstep(0.1, 0.4, (in_color.r - in_color.g) / max(in_color.r, 0.001));
+    const float patches = noise(in_world * 0.05);
+    const float cover = smoothstep(0.25, 0.6, normal.y + 0.3 * speckle) *
+                        (1 - trodden * (0.35 + 0.5 * patches));
+    const vec3 white = vec3(0.47, 0.53, 0.64) * (0.85 + 0.3 * patches + 0.12 * speckle);
+    color = mix(color, white, cover * frame.snow);
+  }
 
   const vec3 sun = frame.sun * sunlight(in_world, normal);
   vec3 light = mix(frame.bounce, frame.sky, normal.y * 0.5 + 0.5);
@@ -174,7 +185,8 @@ void main() {
   const vec2 at = in_world.xz;
   const float here = height(at);
   const vec2 slope = vec2(height(at + vec2(1.5, 0)) - here,
-                          height(at + vec2(0, 1.5)) - here);
+                          height(at + vec2(0, 1.5)) - here) *
+                     (1 - 0.95 * frame.snow);
   const vec3 normal = normalize(vec3(-slope.x, 1, -slope.y));
 
   // saturate: pow() of anything below 0 is undefined, and rounding can get there.
@@ -186,8 +198,16 @@ void main() {
   const vec3 light = frame.sky + sun * max(frame.to_sun.y, 0.0) +
                      lamp_light(in_world, normal);
   const float glint = pow(max(dot(reflected, frame.to_sun), 0.0), 180);
-  const vec3 color = in_color * light + sky * mirror * 1.6 + sun * glint * 2;
-  const float opacity = saturate(in_opacity + mirror + glint);
+  const float bend = noise(vec3(at * 0.03, 5)) * 0.35;
+  // 1 minus, because smoothstep is undefined when its edges are the wrong way round.
+  const float crack =
+      1 - smoothstep(0.004, 0.018, abs(noise(vec3(at * 0.035 + bend, 9)) - 0.5));
+  const float frost = noise(vec3(at * 0.02, 3)) * noise(vec3(at * 0.11, 4));
+  const vec3 ice = mix(vec3(0.22, 0.36, 0.45), vec3(0.58, 0.66, 0.75),
+                         saturate(0.6 * crack + 1.3 * frost));
+  const vec3 surface = mix(in_color, ice, frame.snow);
+  const vec3 color = surface * light + sky * mirror * 1.6 + sun * glint * 2;
+  const float opacity = saturate(in_opacity + mirror + glint + 0.5 * frame.snow);
   out_color = vec4(add_haze(color, distance), opacity);
 }
 #endif
@@ -206,10 +226,24 @@ layout(location = 0) in vec2 uv;
 layout(set = 2, binding = 0) uniform sampler2D world;
 layout(location = 0) out vec4 out_color;
 
+vec3 at(float x, float y) {
+  const vec2 size = vec2(textureSize(world, 0));
+  const vec3 light = texture(world, uv + vec2(x, y) / size).rgb * 0.7;
+  const vec3 squeezed =
+      clamp(light * (2.51 * light + 0.03) / (light * (2.43 * light + 0.59) + 0.14),
+            0.0, 1.0);
+  return pow(squeezed, vec3(1 / 2.2));
+}
+
 void main() {
-  const vec3 x = texture(world, uv).rgb * 0.7;
-  const vec3 squeezed = clamp(
-      x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14), 0.0, 1.0);
-  out_color = vec4(pow(squeezed, vec3(1 / 2.2)), 1);
+  const vec3 here = at(0, 0);
+  const vec3 up = at(0, -1), down = at(0, 1), left = at(-1, 0), right = at(1, 0);
+  const vec3 low = min(here, min(min(up, down), min(left, right)));
+  const vec3 high = max(here, max(max(up, down), max(left, right)));
+  const vec3 room = clamp(min(low, 1 - high) / max(high, 0.001), 0.0, 1.0);
+  const vec3 weight = -0.16 * sqrt(room);
+  const vec3 sharp =
+      (here + weight * (up + down + left + right)) / (1 + 4 * weight);
+  out_color = vec4(clamp(sharp, 0.0, 1.0), 1);
 }
 #endif

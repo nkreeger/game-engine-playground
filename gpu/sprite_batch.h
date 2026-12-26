@@ -45,7 +45,8 @@ class SpriteBatch {
   // Gives the batch an image to draw from, and returns its number: 0 for the
   // first, then 1, and so on. The batch keeps it until it is destroyed. Returns
   // nothing on failure; SDL_GetError() says why.
-  std::optional<int> add_texture(SDL_Surface* image);
+  // Pixel art should keep its hard edges. Pass `smooth` for anything else.
+  std::optional<int> add_texture(SDL_Surface* image, bool smooth = false);
   std::optional<int> load_texture(const char* png_path);
 
   // For drawing with the same images elsewhere.
@@ -104,6 +105,7 @@ class SpriteBatch {
   SDL_GPUDevice* device_;  // Not owned; must outlive us.
   SDL_GPUGraphicsPipeline* pipeline_ = nullptr;
   SDL_GPUSampler* sampler_ = nullptr;
+  SDL_GPUSampler* smooth_sampler_ = nullptr;
   std::vector<Texture> textures_;
   QuadBuffer buffer_;
 

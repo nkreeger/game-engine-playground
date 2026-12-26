@@ -59,6 +59,7 @@ cc_library(
 cc_library(
     name = "map",
     hdrs = ["map.h"],
+    visibility = ["//app:__pkg__"],
     deps = ["//engine:geometry"],
 )
 
@@ -110,7 +111,9 @@ cc_test(
     name = "meadow_test",
     size = "small",
     srcs = ["meadow_test.cc"],
+    shard_count = 8,  # Some of these play dozens of whole games.
     deps = [
+        ":map",
         ":meadow",
         "//engine:geometry",
         "//engine:input",

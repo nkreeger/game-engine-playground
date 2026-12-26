@@ -25,6 +25,7 @@ struct View3D {
   Vec3 bounce;   // Soft light from below, reflected by the ground.
   Vec3 horizon;  // What distant things fade into.
   float haze = 0;     // How fast they do, per unit of distance.
+  float snow = 0;     // From 0 to 1. Where it settles is up to each Material.
   float seconds = 0;  // Drives wind and waves.
 };
 

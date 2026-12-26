@@ -3,10 +3,12 @@
 #include <gtest/gtest.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <deque>
+#include <iostream>
 #include <set>
+#include <utility>
+#include <vector>
 
 namespace game {
 namespace {
@@ -16,7 +18,6 @@ using engine::Key;
 using engine::Vec2;
 
 constexpr double kDt = 1.0 / 60;
-constexpr float kTile = Meadow::kTileSize;
 
 auto count(const Meadow& meadow, Kind kind) {
   return std::ranges::count(meadow.entities(), kind, &Entity::kind);
@@ -39,7 +40,7 @@ TEST(MeadowTest, WalksOverOpenGround) {
 
 TEST(MeadowTest, TreesBlockButYouSlideAlongThem) {
   // Next to the left border, holding left and down at once.
-  Meadow meadow(Vec2{1 * kTile, 2 * kTile});
+  Meadow meadow(0, Vec2{1 * kTile, 2 * kTile});
   Input input;
   input.on_key_down(Key::kLeft);
   input.on_key_down(Key::kDown);
@@ -49,7 +50,7 @@ TEST(MeadowTest, TreesBlockButYouSlideAlongThem) {
 }
 
 TEST(MeadowTest, CatchingARabbitLeavesAShortLivedSparkle) {
-  Meadow meadow(first(Meadow(), Kind::kRabbit).position);
+  Meadow meadow(0, first(Meadow(), Kind::kRabbit).position);
   const auto rabbits = count(meadow, Kind::kRabbit);
   meadow.update({}, kDt);
   EXPECT_EQ(meadow.caught(), 1);
@@ -69,7 +70,7 @@ TEST(MeadowTest, NothingWandersIntoTreesOrWater) {
     meadow.update({}, kDt);
     for (const Entity& entity : meadow.entities()) {
       if (entity.kind == Kind::kSparkle) continue;
-      ASSERT_FALSE(Meadow::is_blocked(entity.position));
+      ASSERT_FALSE(is_blocked(meadow.map(), entity.position));
     }
     furthest = std::max(
         furthest, distance(start, first(meadow, Kind::kRabbit).position));
@@ -80,7 +81,7 @@ TEST(MeadowTest, NothingWandersIntoTreesOrWater) {
 
 TEST(MeadowTest, RabbitsRunFromTheDog) {
   const Vec2 rabbit = first(Meadow(), Kind::kRabbit).position;
-  Meadow meadow(Vec2{rabbit.x + 60, rabbit.y});
+  Meadow meadow(0, Vec2{rabbit.x + 60, rabbit.y});
   for (int i = 0; i < 30; ++i) meadow.update({}, kDt);
   EXPECT_GT(distance(first(meadow, Kind::kRabbit).position,
                      meadow.dog().position),
@@ -90,7 +91,7 @@ TEST(MeadowTest, RabbitsRunFromTheDog) {
 TEST(MeadowTest, ScaredSquirrelsClimbATreeAndComeDownOnceItIsSafe) {
   // Chase one towards the trees along the left edge of the map.
   const Vec2 squirrel = first(Meadow(), Kind::kSquirrel).position;
-  Meadow meadow(Vec2{squirrel.x + 110, squirrel.y});
+  Meadow meadow(0, Vec2{squirrel.x + 110, squirrel.y});
   Input chase;
   chase.on_key_down(Key::kLeft);
   bool climbed = false;
@@ -133,7 +134,7 @@ TEST(MeadowTest, LitterWaitsForTheFirstMoveAndThenFindsTheDog) {
     ++updates;
     for (const Entity& entity : meadow.entities()) {
       if (entity.kind == Kind::kSparkle) continue;
-      ASSERT_FALSE(Meadow::is_blocked(entity.position));
+      ASSERT_FALSE(is_blocked(meadow.map(), entity.position));
     }
   }
   // A dog that just stands there is touched three times, with pauses in between.
@@ -161,7 +162,7 @@ TEST(MeadowTest, LitterHasDifferentSpeedsAllSlowerThanTheDog) {
 }
 
 TEST(MeadowTest, ATouchSendsLitterHomeAndLeavesTheDogSafeForAWhile) {
-  Meadow meadow(first(Meadow(), Kind::kBreadBag).position);
+  Meadow meadow(0, first(Meadow(), Kind::kBreadBag).position);
   meadow.update({}, kDt);
   EXPECT_EQ(meadow.tummy_aches(), 1);
   EXPECT_EQ(meadow.caught(), 0);
@@ -175,9 +176,16 @@ TEST(MeadowTest, ATouchSendsLitterHomeAndLeavesTheDogSafeForAWhile) {
 // Plays the game: walks to the nearest target, tile by tile around obstacles.
 class Player {
  public:
-  explicit Player(bool wants_litter) : wants_litter_(wants_litter) {
-    for (int i = 0; i < kColumns * kRows; ++i) {
-      solid_[i] = Meadow::is_blocked(corner(i));
+  explicit Player(bool wants_litter, const Map& map = kTracks[0])
+      : wants_litter_(wants_litter), columns_(map.columns()) {
+    float nearest = 1e9f;
+    const Vec2 center{map.size().x / 2, map.size().y / 2};
+    for (int i = 0; i < columns_ * map.rows(); ++i) {
+      solid_.push_back(is_blocked(map, corner(i)));
+      if (!solid_.back() && distance(corner(i), center) < nearest) {
+        nearest = distance(corner(i), center);
+        middle_ = i;
+      }
     }
   }
 
@@ -191,17 +199,15 @@ class Player {
   }
 
  private:
-  static constexpr int kColumns = 32;
-  static constexpr int kRows = 18;
-  static int tile_of(Vec2 position) {
-    return static_cast<int>((position.y + 38) / kTile) * kColumns +
+  int tile_of(Vec2 position) const {
+    return static_cast<int>((position.y + 38) / kTile) * columns_ +
            static_cast<int>((position.x + 24) / kTile);
   }
 
   void steer(const Meadow& meadow, Input& input) const {
     auto closed = solid_;
-    std::array<int, kColumns * kRows> next{};  // The step towards the dog's goal.
-    next.fill(-1);
+    // The step towards the dog's goal.
+    std::vector<int> next(solid_.size(), -1);
     // Search outwards from all targets at once, until the dog is reached.
     std::deque<int> frontier;
     const int here = tile_of(meadow.dog().position);
@@ -209,7 +215,7 @@ class Player {
       // Something is about to touch us: forget the critters and get away from it.
       if (gap(meadow, meadow.dog().position) < 85) {
         int safest = here;
-        for (const int step : {1, -1, kColumns, -kColumns}) {
+        for (const int step : {1, -1, columns_, -columns_}) {
           const int tile = here + step;
           if (!solid_[tile] &&
               gap(meadow, corner(tile)) > gap(meadow, corner(safest))) {
@@ -218,7 +224,7 @@ class Player {
         }
         return go(meadow.dog().position, corner(safest), input);
       }
-      for (int tile = 0; tile < kColumns * kRows; ++tile) {
+      for (int tile = 0; tile < static_cast<int>(solid_.size()); ++tile) {
         if (tile != here && gap(meadow, corner(tile)) < 85) closed[tile] = true;
       }
     }
@@ -237,15 +243,14 @@ class Player {
     }
     // All up in trees? Back off to the middle, so that they dare to come down.
     if (frontier.empty()) {
-      constexpr int kMiddle = 8 * kColumns + 14;
-      if (here == kMiddle) return;
-      next[kMiddle] = kMiddle;
-      frontier.push_back(kMiddle);
+      if (here == middle_) return;
+      next[middle_] = middle_;
+      frontier.push_back(middle_);
     }
     while (!frontier.empty() && next[here] < 0) {
       const int tile = frontier.front();
       frontier.pop_front();
-      for (const int step : {1, -1, kColumns, -kColumns}) {
+      for (const int step : {1, -1, columns_, -columns_}) {
         const int neighbor = tile + step;
         if (closed[neighbor] || next[neighbor] >= 0) continue;
         next[neighbor] = tile;
@@ -266,9 +271,9 @@ class Player {
     return nearest;
   }
 
-  static Vec2 corner(int tile) {
-    return {static_cast<float>(tile % kColumns) * kTile,
-            static_cast<float>(tile / kColumns) * kTile};
+  Vec2 corner(int tile) const {
+    return {static_cast<float>(tile % columns_) * kTile,
+            static_cast<float>(tile / columns_) * kTile};
   }
   static void go(Vec2 from, Vec2 to, Input& input) {
     if (to.x > from.x + 3) input.on_key_down(Key::kRight);
@@ -278,28 +283,118 @@ class Player {
   }
 
   bool wants_litter_;
-  std::array<bool, kColumns * kRows> solid_{};
+  int columns_;
+  int middle_ = 0;
+  std::vector<bool> solid_;
 };
 
 // This player only thinks one step ahead, so it shouldn't always win. But if it
 // rarely did, the game would be too hard.
-TEST(MeadowTest, ACarefulDogWinsMoreOftenThanNot) {
+class TrackTest : public testing::TestWithParam<std::size_t> {};
+
+TEST_P(TrackTest, ACarefulDogOftenWins) {
+  const Map& map = kTracks[GetParam()];
   int games = 0;
   int won = 0;
-  for (int row = 1; row < 17; row += 2) {
-    for (int column = 1; column < 31; column += 3) {
+  int stuck = 0;
+  // About 40 starting points on each track, however large it is.
+  const int across = map.columns() / 8;
+  const int down = map.rows() / 5;
+  for (int row = 1; row < map.rows() - 1; row += down) {
+    for (int column = 1; column < map.columns() - 1; column += across) {
       const Vec2 start{static_cast<float>(column) * kTile,
                        static_cast<float>(row) * kTile};
-      if (Meadow::is_blocked(start)) continue;
-      Meadow meadow(start);
-      Player(/*wants_litter=*/false).play(meadow, 60 * 60 * 5);
+      if (is_blocked(map, start)) continue;
+      Meadow meadow(GetParam(), start);
+      Player(/*wants_litter=*/false, map).play(meadow, 60 * 60 * 5);
       ++games;
-      if (meadow.phase() == Meadow::Phase::kWon) ++won;
+      if (meadow.phase() == Meadow::Phase::kPlaying) ++stuck;
+      if (meadow.phase() == Meadow::Phase::kWon ||
+          meadow.phase() == Meadow::Phase::kTrackDone) {
+        ++won;
+      }
     }
   }
-  RecordProperty("won", won);
-  EXPECT_GT(won * 2, games) << "won " << won << " of " << games;
+  std::cout << map.name << ": won " << won << " of " << games << ", " << stuck
+            << " unfinished\n";
+  // Later tracks may be harder, but not hopeless.
+  EXPECT_GT(won * (GetParam() == 0 ? 2 : 4), games);
   EXPECT_LT(won, games) << "too easy";
+}
+
+TEST_P(TrackTest, HasEightCrittersThatCanAllBeReached) {
+  const Map& map = kTracks[GetParam()];
+  const Meadow meadow(GetParam());
+  EXPECT_EQ(count(meadow, Kind::kRabbit) + count(meadow, Kind::kSquirrel), 8);
+  ASSERT_FALSE(is_blocked(map, meadow.dog().position));
+
+  std::set<std::pair<int, int>> reached{{map.start_column, map.start_row}};
+  std::deque<std::pair<int, int>> frontier(reached.begin(), reached.end());
+  while (!frontier.empty()) {
+    const auto [column, row] = frontier.front();
+    frontier.pop_front();
+    for (const auto& next : {std::pair{column + 1, row}, std::pair{column - 1, row},
+                             std::pair{column, row + 1}, std::pair{column, row - 1}}) {
+      if (is_solid(map.at(next.first, next.second))) continue;
+      if (reached.insert(next).second) frontier.push_back(next);
+    }
+  }
+  for (const Entity& entity : meadow.entities()) {
+    EXPECT_TRUE(reached.contains({static_cast<int>(entity.position.x / kTile),
+                                  static_cast<int>(entity.position.y / kTile)}));
+  }
+}
+
+INSTANTIATE_TEST_SUITE_P(All, TrackTest, testing::Range<std::size_t>(0, kTracks.size()));
+
+TEST(MeadowTest, EachTrackIsLargerWithMoreInTheWay) {
+  const auto obstacles = [](std::size_t track) {
+    int solid = 0;
+    const Map& map = kTracks[track];
+    for (int row = 1; row < map.rows() - 1; ++row) {
+      for (int column = 1; column < map.columns() - 1; ++column) {
+        if (is_solid(map.at(column, row))) ++solid;
+      }
+    }
+    return solid;
+  };
+  for (std::size_t i = 1; i < kTracks.size(); ++i) {
+    EXPECT_GT(kTracks[i].columns(), kTracks[i - 1].columns());
+    EXPECT_GT(kTracks[i].rows(), kTracks[i - 1].rows());
+    EXPECT_GT(obstacles(i), obstacles(i - 1));
+    EXPECT_GE(Meadow(i).entities().size(), Meadow(i - 1).entities().size());
+  }
+}
+
+// Plays a track until it is won, trying again after each trip to the vet.
+void win(Meadow& meadow) {
+  const std::size_t track = meadow.track();
+  Input tap;
+  tap.on_tap();
+  for (int tries = 0; tries < 30; ++tries) {
+    Player(/*wants_litter=*/false, meadow.map()).play(meadow, 60 * 60 * 5);
+    if (meadow.phase() != Meadow::Phase::kAtTheVet) return;
+    meadow.update(tap, kDt);
+    ASSERT_EQ(meadow.track(), track) << "the vet doesn't cost you the track";
+  }
+}
+
+TEST(MeadowTest, WinningLeadsThroughAllTracksAndBackToTheFirst) {
+  Meadow meadow;
+  Input tap;
+  tap.on_tap();
+  for (std::size_t track = 0; track < kTracks.size(); ++track) {
+    ASSERT_EQ(meadow.track(), track);
+    win(meadow);
+    ASSERT_EQ(meadow.phase(), track + 1 < kTracks.size() ? Meadow::Phase::kTrackDone
+                                                         : Meadow::Phase::kWon);
+    EXPECT_EQ(meadow.caught(), 8);
+    meadow.update(tap, kDt);
+    EXPECT_EQ(meadow.phase(), Meadow::Phase::kPlaying);
+    EXPECT_EQ(meadow.caught(), 0);
+    EXPECT_EQ(meadow.tummy_aches(), 0);
+  }
+  EXPECT_EQ(meadow.track(), 0u);
 }
 
 TEST(MeadowTest, AGreedyDogEndsUpAtTheVetAndSpaceRestarts) {
@@ -434,6 +529,36 @@ TEST(MeadowTest, MenuPausesAndSwitchesDayAndNight) {
   meadow.update(tap_on(menu.open), kDt);
   meadow.update(tap_on(menu.day_or_night), kDt);
   EXPECT_FLOAT_EQ(meadow.time_of_day(), 0);
+}
+
+TEST(MeadowTest, WinterChangesTheLooksButNotTheGame) {
+  const auto menu = Meadow::menu_layout({960, 540}, {.w = 960, .h = 540});
+  Meadow summer;
+  Meadow winter;
+  EXPECT_FALSE(winter.is_winter());
+  winter.update(tap_on(menu.open), kDt);
+  winter.update(tap_on(menu.season), kDt);
+  EXPECT_TRUE(winter.is_winter());
+  EXPECT_TRUE(winter.is_menu_open());
+  winter.update(tap_on(menu.resume), kDt);
+
+  Player(/*wants_litter=*/false).play(summer, 60 * 20);
+  Player(/*wants_litter=*/false).play(winter, 60 * 20);
+  ASSERT_EQ(summer.entities().size(), winter.entities().size());
+  for (std::size_t i = 0; i < summer.entities().size(); ++i) {
+    EXPECT_EQ(distance(summer.entities()[i].position, winter.entities()[i].position), 0);
+  }
+
+  winter.update(tap_on(menu.open), kDt);
+  winter.update(tap_on(menu.season), kDt);
+  EXPECT_FALSE(winter.is_winter());
+}
+
+TEST_P(TrackTest, SnowmenStandWhereTreesAre) {
+  const Map& map = kTracks[GetParam()];
+  const auto spots = snowman_spots(map);
+  EXPECT_EQ(spots.size(), 3u);
+  for (const Spot& spot : spots) EXPECT_EQ(map.at(spot.column, spot.row), 'T');
 }
 
 TEST(MeadowTest, OnlyTheQuitButtonQuits) {

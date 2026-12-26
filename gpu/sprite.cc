@@ -11,6 +11,9 @@ namespace {
 
 constexpr const char* kShaderPath = "gpu/sprite.metal";
 constexpr const char* kImagePath = "assets/sprites.png";
+// Its images are 16x16 pixels each. If this changes, upload() will say so.
+constexpr int kSheetColumns = 5;
+constexpr int kSheetRows = 7;
 
 // One corner of a triangle. The GPU just sees bytes; create_pipelines() below
 // describes this layout to it.
@@ -30,10 +33,10 @@ using Quad = std::array<Vertex, 6>;
 // `column` and `row` pick a 16x16 cell of the sheet, which is 5 by 5 cells.
 Quad make_quad(float x, float y, int column, int row) {
   constexpr float kSize = 16;
-  const float u0 = static_cast<float>(column) / 5;
-  const float v0 = static_cast<float>(row) / 5;
-  const float u1 = static_cast<float>(column + 1) / 5;
-  const float v1 = static_cast<float>(row + 1) / 5;
+  const float u0 = static_cast<float>(column) / kSheetColumns;
+  const float v0 = static_cast<float>(row) / kSheetRows;
+  const float u1 = static_cast<float>(column + 1) / kSheetColumns;
+  const float v1 = static_cast<float>(row + 1) / kSheetRows;
   const Vertex a{x, y, u0, v0};
   const Vertex b{x + kSize, y, u1, v0};
   const Vertex c{x, y + kSize, u0, v1};
@@ -180,6 +183,12 @@ bool SpriteScene::upload() {
   SDL_Surface* image = SDL_ConvertSurface(loaded, SDL_PIXELFORMAT_RGBA32);
   SDL_DestroySurface(loaded);
   if (!image) return false;
+  if (image->w != kSheetColumns * 16 || image->h != kSheetRows * 16) {
+    SDL_SetError("%s is %d x %d pixels, which isn't what sprite.cc expects",
+                 kImagePath, image->w, image->h);
+    SDL_DestroySurface(image);
+    return false;
+  }
   const auto width = static_cast<Uint32>(image->w);
   const auto height = static_cast<Uint32>(image->h);
   const auto image_bytes = static_cast<Uint32>(image->pitch) * height;

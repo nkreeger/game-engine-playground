@@ -55,7 +55,7 @@ struct FrameUniforms {
   Vec3 sky;
   float shadow_offset;
   Vec3 bounce;
-  float unused1;
+  float snow;
   Vec3 horizon;
   float unused2;
   std::array<LampUniforms, Scene3D::kMaxLamps> lamps;
@@ -66,7 +66,8 @@ struct MaterialUniforms {
   float shine;
   float glow;
   int two_sided;
-  std::array<int, 3> unused;
+  int catches_snow;
+  std::array<int, 2> unused;
 };
 
 float dot(Vec3 a, Vec3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
@@ -589,6 +590,7 @@ void Scene3D::draw_world(SDL_GPUCommandBuffer* commands,
   frame.seconds = view_->seconds;
   frame.sun = view_->sun;
   frame.haze = view_->haze;
+  frame.snow = view_->snow;
   frame.to_sun = view_->to_sun;
   frame.sky = view_->sky;
   frame.bounce = view_->bounce;
@@ -629,7 +631,7 @@ void Scene3D::draw_world(SDL_GPUCommandBuffer* commands,
       const engine::Material& m = mesh.material;
       if (mesh.in_view.count == 0 || m.surface != surface) continue;
       const MaterialUniforms material{m.grain, m.grain_size,  m.shine,
-                                      m.glow,  m.two_sided, {}};
+                                      m.glow,  m.two_sided, m.catches_snow, {}};
       SDL_PushGPUFragmentUniformData(commands, 1, &material, sizeof(material));
       draw_mesh(pass, mesh, mesh.in_view);
     }

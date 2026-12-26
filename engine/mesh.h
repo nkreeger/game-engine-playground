@@ -32,6 +32,7 @@ struct Material {
   float glow = 0;        // Light of its own, whatever falls on it.
   bool two_sided = false;  // For thin sheets: light each side separately.
   bool casts_shadow = true;
+  bool catches_snow = false;  // On the parts that face up, when it is winter.
 };
 
 // A ticket for a mesh that the engine owns, like TextureId.

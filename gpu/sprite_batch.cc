@@ -81,8 +81,11 @@ std::unique_ptr<SpriteBatch> SpriteBatch::create(
   sampler_info.address_mode_v = SDL_GPU_SAMPLERADDRESSMODE_CLAMP_TO_EDGE;
   if (batch->pipeline_) {
     batch->sampler_ = SDL_CreateGPUSampler(device, &sampler_info);
+    sampler_info.min_filter = SDL_GPU_FILTER_LINEAR;
+    sampler_info.mag_filter = SDL_GPU_FILTER_LINEAR;
+    batch->smooth_sampler_ = SDL_CreateGPUSampler(device, &sampler_info);
   }
-  if (!batch->sampler_) {
+  if (!batch->sampler_ || !batch->smooth_sampler_) {
     SDL_Log("Can't create the sprite batch: %s", SDL_GetError());
     return nullptr;
   }
@@ -92,14 +95,16 @@ std::unique_ptr<SpriteBatch> SpriteBatch::create(
 SpriteBatch::~SpriteBatch() {
   if (pipeline_) SDL_ReleaseGPUGraphicsPipeline(device_, pipeline_);
   if (sampler_) SDL_ReleaseGPUSampler(device_, sampler_);
+  if (smooth_sampler_) SDL_ReleaseGPUSampler(device_, smooth_sampler_);
   for (const Texture& texture : textures_) {
     SDL_ReleaseGPUTexture(device_, texture.handle);
   }
 }
 
-std::optional<int> SpriteBatch::add_texture(SDL_Surface* image) {
-  const Texture texture = upload_texture(device_, image);
+std::optional<int> SpriteBatch::add_texture(SDL_Surface* image, bool smooth) {
+  Texture texture = upload_texture(device_, image);
   if (!texture.handle) return std::nullopt;
+  texture.smooth = smooth;
   textures_.push_back(texture);
   return static_cast<int>(textures_.size()) - 1;
 }
@@ -140,8 +145,9 @@ void SpriteBatch::add(int texture, const engine::Rect& source,
 
 void SpriteBatch::bind_texture(SDL_GPURenderPass* pass, int texture) const {
   SDL_GPUTextureSamplerBinding binding{};
-  binding.texture = textures_[static_cast<std::size_t>(texture)].handle;
-  binding.sampler = sampler_;
+  const Texture& image = textures_[static_cast<std::size_t>(texture)];
+  binding.texture = image.handle;
+  binding.sampler = image.smooth ? smooth_sampler_ : sampler_;
   SDL_BindGPUFragmentSamplers(pass, 0, &binding, 1);
 }
 

@@ -78,7 +78,7 @@ TEST_F(SpriteTest, TextureCoordinatesSpanTheHerosCell) {
   render(SpriteView::kTextureCoordinates);
   const Pixel middle = hero(8, 8);  // Halfway through cell (0, 1) of 5x5.
   EXPECT_NEAR(middle.r, 255 * 0.5 / 5, 3);
-  EXPECT_NEAR(middle.g, 255 * 1.5 / 5, 3);
+  EXPECT_NEAR(middle.g, 255 * 1.5 / 7, 3);
 }
 
 }  // namespace

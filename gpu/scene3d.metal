@@ -86,7 +86,7 @@ struct Frame {
   packed_float3 sky;
   float shadow_offset;
   packed_float3 bounce;
-  float unused1;
+  float snow;
   packed_float3 horizon;
   float unused2;
   Lamp lamps[32];
@@ -99,6 +99,7 @@ struct Material {
   float shine;
   float glow;
   int two_sided;
+  int catches_snow;
 };
 
 // Random but smooth: random values on a grid, blended in between.
@@ -169,7 +170,19 @@ fragment float4 solid_fragment(Corner pixel [[stage_in]],
   // Detail far smaller than the triangles.
   const float3 p = pixel.world / material.grain_size;
   const float speckle = noise(p) * 0.6 + noise(p * 3.1) * 0.4 - 0.5;
-  const float3 color = pixel.color * (1 + 2 * material.grain * speckle);
+  float3 color = pixel.color * (1 + 2 * material.grain * speckle);
+
+  // Snow settles on whatever faces up. On paths, the only ground that is more red than
+  // green, it has been trodden down so that some dirt shows.
+  if (material.catches_snow && frame.snow > 0) {
+    const float trodden =
+        smoothstep(0.1, 0.4, (pixel.color.r - pixel.color.g) / max(pixel.color.r, 0.001));
+    const float patches = noise(pixel.world * 0.05);
+    const float cover = smoothstep(0.25, 0.6, normal.y + 0.3 * speckle) *
+                        (1 - trodden * (0.35 + 0.5 * patches));
+    const float3 white = float3(0.47, 0.53, 0.64) * (0.85 + 0.3 * patches + 0.12 * speckle);
+    color = mix(color, white, cover * frame.snow);
+  }
 
   const float lit = sunlight(frame, pixel.world, normal, shadow_map,
                              shadow_sampler);
@@ -204,7 +217,8 @@ fragment float4 water_fragment(Corner pixel [[stage_in]],
   const float2 at = pixel.world.xz;
   const float here = height(at);
   const float2 slope = float2(height(at + float2(1.5, 0)) - here,
-                              height(at + float2(0, 1.5)) - here);
+                              height(at + float2(0, 1.5)) - here) *
+                       (1 - 0.95 * frame.snow);
   const float3 normal = normalize(float3(-slope.x, 1, -slope.y));
 
   // Fresnel: water mirrors more the flatter you look at it.
@@ -219,9 +233,16 @@ fragment float4 water_fragment(Corner pixel [[stage_in]],
   const float3 light = float3(frame.sky) + sun * max(to_sun.y, 0.0) +
                        lamp_light(frame, pixel.world, normal);
   const float glint = pow(max(dot(reflected, to_sun), 0.0), 180);
-  const float3 color =
-      pixel.color * light + sky * mirror * 1.6 + sun * glint * 2;
-  const float opacity = saturate(pixel.opacity + mirror + glint);
+  // In winter ponds are ice: still, pale, and streaked with white cracks.
+  const float bend = noise(float3(at * 0.03, 5)) * 0.35;
+  const float crack =
+      1 - smoothstep(0.004, 0.018, abs(noise(float3(at * 0.035 + bend, 9)) - 0.5));
+  const float frost = noise(float3(at * 0.02, 3)) * noise(float3(at * 0.11, 4));
+  const float3 ice = mix(float3(0.22, 0.36, 0.45), float3(0.58, 0.66, 0.75),
+                         saturate(0.6 * crack + 1.3 * frost));
+  const float3 surface = mix(pixel.color, ice, frame.snow);
+  const float3 color = surface * light + sky * mirror * 1.6 + sun * glint * 2;
+  const float opacity = saturate(pixel.opacity + mirror + glint + 0.5 * frame.snow);
   return float4(add_haze(frame, color, distance), opacity);
 }
 
@@ -239,13 +260,31 @@ vertex ScreenCorner tonemap_vertex(uint id [[vertex_id]]) {
   return corner;
 }
 
+// An S-shaped curve, borrowed from film: highlights fade towards white rather
+// than being cut off. (An approximation of ACES by Krzysztof Narkowicz.)
+float3 tonemap(float3 light) {
+  const float3 x = light * 0.7;
+  const float3 squeezed =
+      saturate(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14));
+  return pow(squeezed, 1 / 2.2);
+}
+
 fragment float4 tonemap_fragment(ScreenCorner pixel [[stage_in]],
                                  texture2d<float> world [[texture(0)]],
                                  sampler world_sampler [[sampler(0)]]) {
-  // An S-shaped curve, borrowed from film: highlights fade towards white rather
-  // than being cut off. (An approximation of ACES by Krzysztof Narkowicz.)
-  const float3 x = world.sample(world_sampler, pixel.uv).rgb * 0.7;
-  const float3 squeezed =
-      saturate(x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14));
-  return float4(pow(squeezed, 1 / 2.2), 1);
+  const float2 step = 1 / float2(world.get_width(), world.get_height());
+  const auto at = [&](float x, float y) {
+    return tonemap(world.sample(world_sampler, pixel.uv + float2(x, y) * step).rgb);
+  };
+  // Sharpen: push each pixel away from the average of its neighbors. Do less where
+  // the contrast is high already, or edges would get a bright outline. (The idea of
+  // AMD's "contrast adaptive sharpening".)
+  const float3 here = at(0, 0);
+  const float3 up = at(0, -1), down = at(0, 1), left = at(-1, 0), right = at(1, 0);
+  const float3 low = min(here, min(min(up, down), min(left, right)));
+  const float3 high = max(here, max(max(up, down), max(left, right)));
+  const float3 room = saturate(min(low, 1 - high) / max(high, 0.001));
+  const float3 weight = -0.16 * sqrt(room);
+  const float3 sharp = (here + weight * (up + down + left + right)) / (1 + 4 * weight);
+  return float4(saturate(sharp), 1);
 }

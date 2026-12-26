@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <future>
 #include <map>
 #include <unordered_map>
 #include <utility>
@@ -97,20 +98,6 @@ std::vector<engine::Mesh> split(const engine::Mesh& whole) {
 }  // namespace
 
 void Meadow3D::load(engine::Renderer& renderer) {
-  ground_.clear();
-  for (const engine::Mesh& block : split(make_ground())) {
-    ground_.push_back(
-        renderer.load_mesh(block, {.grain = 0.35f, .grain_size = 3.5f}));
-  }
-  water_ = renderer.load_mesh(
-      make_water(), {.surface = engine::Surface::kWater, .casts_shadow = false});
-  // Shadows of single blades would be finer than the shadow map's pixels.
-  grass_.clear();
-  for (const engine::Mesh& block : split(make_grass())) {
-    grass_.push_back(renderer.load_mesh(block, {.casts_shadow = false}));
-  }
-  flowers_ = renderer.load_mesh(make_flowers(), {.casts_shadow = false});
-
   constexpr engine::Material kFur{.grain = 0.16f, .grain_size = 0.9f, .shine = 0.06f};
   dog_ = renderer.load_mesh(make_dog(), kFur);
   front_leg_ = renderer.load_mesh(make_dog_front_leg(), kFur);
@@ -126,39 +113,83 @@ void Meadow3D::load(engine::Renderer& renderer) {
                                        {.shine = 0.25f, .two_sided = true});
   sparkle_ = renderer.load_mesh(make_sparkle(), {.glow = 4, .casts_shadow = false});
 
-  constexpr engine::Material kLeaves{.grain = 0.2f, .grain_size = 2};
-  std::array<engine::MeshId, 4> trees{};
-  std::array<engine::MeshId, 4> far_trees{};
-  std::array<engine::MeshId, 2> bushes{};
+  constexpr engine::Material kLeaves{
+      .grain = 0.2f, .grain_size = 2, .catches_snow = true};
+  PlantMeshes plants;
   int variant = 0;
-  for (auto& tree : trees) tree = renderer.load_mesh(make_tree(variant++), kLeaves);
-  for (std::size_t i = 0; i < far_trees.size(); ++i) {
-    far_trees[i] = renderer.load_mesh(make_far_tree(static_cast<int>(i)), kLeaves);
+  for (auto& tree : plants.trees) tree = renderer.load_mesh(make_tree(variant++), kLeaves);
+  for (std::size_t i = 0; i < plants.far_trees.size(); ++i) {
+    plants.far_trees[i] = renderer.load_mesh(make_far_tree(static_cast<int>(i)), kLeaves);
   }
-  for (auto& bush : bushes) bush = renderer.load_mesh(make_bush(variant++), kLeaves);
+  for (auto& bush : plants.bushes) {
+    bush = renderer.load_mesh(make_bush(variant++), kLeaves);
+  }
 
-  plants_.clear();
+  for (std::size_t i = 0; i < plants.snowmen.size(); ++i) {
+    plants.snowmen[i] = renderer.load_mesh(make_snowman(static_cast<int>(i)),
+                                           {.grain = 0.06f, .grain_size = 1.2f});
+  }
+
+  // Working out the landscapes takes far longer than sending them to the GPU. So do
+  // the first part for all tracks at once, each on its own thread.
+  struct Meshes {
+    std::vector<engine::Mesh> ground;
+    std::vector<engine::Mesh> grass;
+    engine::Mesh water;
+    engine::Mesh flowers;
+  };
+  std::vector<std::future<Meshes>> pending;
+  for (const Map& map : kTracks) {
+    pending.push_back(std::async(std::launch::async, [&map]() -> Meshes {
+      return {.ground = split(make_ground(map)),
+              .grass = split(make_grass(map)),
+              .water = make_water(map),
+              .flowers = make_flowers(map)};
+    }));
+  }
+  landscapes_.clear();
+  for (std::size_t i = 0; i < kTracks.size(); ++i) {
+    const Meshes meshes = pending[i].get();
+    Landscape& landscape = landscapes_.emplace_back();
+    for (const engine::Mesh& block : meshes.ground) {
+      landscape.ground.push_back(
+          renderer.load_mesh(block, {.grain = 0.35f, .grain_size = 3.5f, .catches_snow = true}));
+    }
+    // Shadows of single blades would be finer than the shadow map's pixels.
+    for (const engine::Mesh& block : meshes.grass) {
+      landscape.grass.push_back(renderer.load_mesh(block, {.casts_shadow = false}));
+    }
+    landscape.water = renderer.load_mesh(
+        meshes.water, {.surface = engine::Surface::kWater, .casts_shadow = false});
+    landscape.flowers = renderer.load_mesh(meshes.flowers, {.casts_shadow = false});
+    landscape.plants = grow_plants(kTracks[i], plants);
+  }
+}
+
+std::vector<Meadow3D::Plant> Meadow3D::grow_plants(const Map& map,
+                                                   const PlantMeshes& meshes) {
+  std::vector<Plant> plants;
   const auto plant = [&](engine::MeshId mesh, float x, float y, float size,
                          int column, int row) {
     const float shade = 0.85f + 0.3f * random_at(column, row, 63);
-    plants_.push_back(
+    plants.push_back(
         {.mesh = mesh,
-         .place = translation(x, ground_height(x, y), -y) *
+         .place = translation(x, ground_height(map, x, y), -y) *
                   rotation_y(random_at(column, row, 61) * 6.2832f) * scaling(size),
          .tint = {shade * (0.9f + 0.25f * random_at(column, row, 64)), shade,
                   shade * 0.95f}});
   };
   // The trees on the map, and a forest around it.
-  for (int row = -13; row <= kRows; ++row) {
-    for (int column = -13; column < kColumns + 13; ++column) {
+  for (int row = -13; row <= map.rows(); ++row) {
+    for (int column = -13; column < map.columns() + 13; ++column) {
       const bool on_map =
-          column >= 0 && column < kColumns && row >= 0 && row < kRows;
-      if (on_map ? tile_at(column, row) != 'T' : random_at(column, row, 65) > 0.6f) {
+          column >= 0 && column < map.columns() && row >= 0 && row < map.rows();
+      if (on_map ? map.at(column, row) != 'T' : random_at(column, row, 65) > 0.6f) {
         continue;
       }
       // Those the player can bump into stay in the middle of their tile.
       const bool inside =
-          column > 0 && column < kColumns - 1 && row > 0 && row < kRows - 1;
+          column > 0 && column < map.columns() - 1 && row > 0 && row < map.rows() - 1;
       const float shift = inside ? 0 : 26;
       const float x = (static_cast<float>(column) + 0.5f) * kTile +
                       (random_at(column, row, 66) - 0.5f) * shift;
@@ -166,17 +197,36 @@ void Meadow3D::load(engine::Renderer& renderer) {
                       (random_at(column, row, 67) - 0.5f) * shift;
       const auto pick = static_cast<std::size_t>(random_at(column, row, 68) * 64);
       // Along the near edge, trees would hide the dog. Grow bushes there.
-      if (row >= kRows - 1) {
-        plant(bushes[pick % bushes.size()], x, y,
+      if (row >= map.rows() - 1) {
+        plant(meshes.bushes[pick % meshes.bushes.size()], x, y,
               0.9f + 0.4f * random_at(column, row, 62), column, row);
       } else {
         const float size = 0.8f + 0.35f * random_at(column, row, 62);
         // Nobody gets close to those beyond the edge of the map.
-        const auto& kinds = on_map ? trees : far_trees;
+        const auto& kinds = on_map ? meshes.trees : meshes.far_trees;
         plant(kinds[pick % kinds.size()], x, y, inside ? 0.85f : size, column, row);
       }
     }
   }
+
+  const std::vector<Spot> spots = snowman_spots(map);
+  for (std::size_t i = 0; i < spots.size(); ++i) {
+    const float x = (static_cast<float>(spots[i].column) + 0.5f) * kTile;
+    const float y = (static_cast<float>(spots[i].row) + 0.5f) * kTile;
+    // The tree that is there in summer.
+    for (Plant& plant : plants) {
+      const engine::Vec4& at = plant.place.columns[3];
+      if (std::hypot(at.x - x, at.z + y) < 1) plant.in_winter = false;
+    }
+    // Facing the viewer, more or less.
+    const float turn = 1.57f + (i % 2 == 0 ? -0.5f : 0.4f);
+    plants.push_back({.mesh = meshes.snowmen[i % meshes.snowmen.size()],
+                      .place = translation(x, ground_height(map, x, y) - 1, -y) *
+                               rotation_y(turn),
+                      .tint = {1, 1, 1},
+                      .in_summer = false});
+  }
+  return plants;
 }
 
 void Meadow3D::draw_dog(engine::Renderer& renderer, const Entity& dog,
@@ -239,9 +289,11 @@ void Meadow3D::draw_critter(engine::Renderer& renderer, const Entity& critter,
   }
 }
 
-void Meadow3D::render(engine::Renderer& renderer,
+void Meadow3D::render(engine::Renderer& renderer, std::size_t track,
                       const std::vector<Entity>& entities, float time_of_day,
-                      float alpha) const {
+                      bool winter, float alpha) const {
+  const Map& map = kTracks[track];
+  const Landscape& landscape = landscapes_[track];
   // Where an entity touches the ground: the middle of its feet.
   const auto feet = [alpha](const Entity& e) -> Vec2 {
     return {std::lerp(e.previous.x, e.position.x, alpha) + kTile / 2,
@@ -254,8 +306,8 @@ void Meadow3D::render(engine::Renderer& renderer,
   // wider screen shows more, so it stops sooner.
   const float wider = renderer.view().x / Meadow::kViewWidth;
   const float margin = 330 * wider;
-  const Vec2 center{std::clamp(at_dog.x, margin, kWorld.x - margin),
-                    std::clamp(at_dog.y, 210.0f, kWorld.y - 170)};
+  const Vec2 center{std::clamp(at_dog.x, margin, map.size().x - margin),
+                    std::clamp(at_dog.y, 210.0f, map.size().y - 170)};
   // A squarer screen sees further up and down, rather than less to the sides.
   const float taller = renderer.view().y / Meadow::kViewHeight;
   const float vertical_angle =
@@ -267,20 +319,30 @@ void Meadow3D::render(engine::Renderer& renderer,
                       .haze = 0.0002f,
                       .seconds = dog.age};
   light_the_sky(view, time_of_day);
+  if (winter) {
+    view.snow = 1;
+    // Weaker, whiter sun, and the bright ground lights everything from below.
+    view.sun = view.sun * Vec3{0.62f, 0.68f, 0.80f};
+    view.bounce = view.sky * 0.6f;
+  }
   renderer.begin_3d(view);
 
-  for (const auto block : ground_) renderer.draw_mesh(block, scaling(1));
-  for (const auto block : grass_) renderer.draw_mesh(block, scaling(1));
-  renderer.draw_mesh(flowers_, scaling(1));
-  renderer.draw_mesh(water_, scaling(1));
-  for (const Plant& plant : plants_) {
-    renderer.draw_mesh(plant.mesh, plant.place, plant.tint);
+  for (const auto block : landscape.ground) renderer.draw_mesh(block, scaling(1));
+  if (!winter) {  // Otherwise they are under the snow.
+    for (const auto block : landscape.grass) renderer.draw_mesh(block, scaling(1));
+    renderer.draw_mesh(landscape.flowers, scaling(1));
+  }
+  renderer.draw_mesh(landscape.water, scaling(1));
+  for (const Plant& plant : landscape.plants) {
+    if (winter ? plant.in_winter : plant.in_summer) {
+      renderer.draw_mesh(plant.mesh, plant.place, plant.tint);
+    }
   }
 
   for (const Entity& entity : entities) {
     if (entity.up_tree_for > 0) continue;
     const Vec2 at = feet(entity);
-    const Mat4 place = translation(at.x, ground_height(at.x, at.y), -at.y) *
+    const Mat4 place = translation(at.x, ground_height(map, at.x, at.y), -at.y) *
                        rotation_y(entity.heading);
     switch (entity.kind) {
       case Kind::kDog: draw_dog(renderer, entity, place); break;
