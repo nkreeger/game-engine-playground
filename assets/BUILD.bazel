@@ -1,0 +1,9 @@
+filegroup(
+    name = "sprites",
+    srcs = ["sprites.png"],
+    visibility = [
+        "//android:__pkg__",
+        "//app:__pkg__",
+        "//gpu:__pkg__",
+    ],
+)

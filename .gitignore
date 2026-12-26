@@ -1,0 +1,8 @@
+# Bazel's links to its build output
+/bazel-*
+
+# The APK, and the debug key that signs it
+/android/out/
+
+.DS_Store
+__pycache__/

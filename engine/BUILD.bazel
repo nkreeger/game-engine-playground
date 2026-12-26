@@ -1,0 +1,186 @@
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+
+# The engine depends on nothing in //game or //app. If it ever tried to, Bazel
+# would reject the dependency cycle, so the architecture is enforced for us.
+cc_library(
+    name = "engine",
+    srcs = [
+        "app.cc",
+        "renderer.cc",
+    ],
+    hdrs = [
+        "app.h",
+        "renderer.h",
+    ],
+    # implementation_deps: used by our .cc files but hidden from our users.
+    implementation_deps = [
+        ":fixed_timestep",
+        ":touch",
+        "//gpu:device",
+        "//gpu:lighting",
+        "//gpu:scene3d",
+        "//gpu:sprite_batch",
+        "//third_party:sdl",
+    ],
+    visibility = [
+        "//android:__pkg__",
+        "//app:__pkg__",
+        "//game:__pkg__",
+    ],
+    # deps: part of our public interface, because our headers include them.
+    deps = [
+        ":geometry",
+        ":input",
+        ":matrix",
+        ":mesh",
+        ":view3d",
+    ],
+)
+
+cc_test(
+    name = "renderer_test",
+    size = "small",
+    srcs = ["renderer_test.cc"],
+    deps = [
+        ":engine",
+        ":geometry",
+        "//gpu:lighting",
+        "//gpu:offscreen",
+        "//gpu:scene3d",
+        "//gpu:sprite_batch",
+        "@googletest//:gtest_main",
+        "//third_party:sdl",
+    ],
+)
+
+cc_library(
+    name = "camera",
+    hdrs = ["camera.h"],
+    visibility = ["//game:__pkg__"],
+    deps = [":geometry"],
+)
+
+cc_test(
+    name = "camera_test",
+    size = "small",
+    srcs = ["camera_test.cc"],
+    deps = [
+        ":camera",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "geometry",
+    hdrs = ["geometry.h"],
+    visibility = [
+        "//game:__pkg__",
+        "//gpu:__pkg__",
+    ],
+)
+
+cc_library(
+    name = "matrix",
+    hdrs = ["matrix.h"],
+    visibility = [
+        "//game:__pkg__",
+        "//gpu:__pkg__",
+    ],
+)
+
+cc_test(
+    name = "matrix_test",
+    size = "small",
+    srcs = ["matrix_test.cc"],
+    deps = [
+        ":matrix",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "mesh",
+    hdrs = ["mesh.h"],
+    visibility = [
+        "//game:__pkg__",
+        "//gpu:__pkg__",
+    ],
+    deps = [":view3d"],
+)
+
+cc_library(
+    name = "view3d",
+    hdrs = ["view3d.h"],
+    visibility = [
+        "//game:__pkg__",
+        "//gpu:__pkg__",
+    ],
+)
+
+cc_test(
+    name = "geometry_test",
+    size = "small",
+    srcs = ["geometry_test.cc"],
+    deps = [
+        ":geometry",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "input",
+    hdrs = ["input.h"],
+    visibility = ["//game:__pkg__"],
+    deps = [":geometry"],
+)
+
+cc_library(
+    name = "touch",
+    hdrs = ["touch.h"],
+    deps = [":geometry"],
+)
+
+cc_test(
+    name = "touch_test",
+    size = "small",
+    srcs = ["touch_test.cc"],
+    deps = [
+        ":touch",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "input_test",
+    srcs = ["input_test.cc"],
+    deps = [
+        ":input",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "app_test",
+    size = "small",
+    srcs = ["app_test.cc"],
+    deps = [
+        ":engine",
+        "@googletest//:gtest_main",
+        "//third_party:sdl",
+    ],
+)
+
+# Separate from :engine so its test needs neither SDL nor a window.
+cc_library(
+    name = "fixed_timestep",
+    hdrs = ["fixed_timestep.h"],
+)
+
+cc_test(
+    name = "fixed_timestep_test",
+    srcs = ["fixed_timestep_test.cc"],
+    deps = [
+        ":fixed_timestep",
+        "@googletest//:gtest_main",
+    ],
+)

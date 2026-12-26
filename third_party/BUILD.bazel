@@ -1,0 +1,9 @@
+# SDL for whichever system we are building for. Everything else depends on this.
+alias(
+    name = "sdl",
+    actual = select({
+        "@platforms//os:android": "@sdl_android//:sdl",
+        "//conditions:default": "@sdl3",
+    }),
+    visibility = ["//visibility:public"],
+)

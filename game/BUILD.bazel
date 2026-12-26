@@ -1,0 +1,160 @@
+load("@rules_cc//cc:defs.bzl", "cc_library", "cc_test")
+
+cc_library(
+    name = "bouncing_square",
+    srcs = ["bouncing_square.cc"],
+    hdrs = ["bouncing_square.h"],
+    visibility = ["//app:__pkg__"],
+    deps = ["//engine"],
+)
+
+cc_library(
+    name = "player_square",
+    srcs = ["player_square.cc"],
+    hdrs = ["player_square.h"],
+    visibility = ["//app:__pkg__"],
+    deps = [
+        ":movement",
+        "//engine",
+    ],
+)
+
+cc_library(
+    name = "movement",
+    hdrs = ["movement.h"],
+    deps = [
+        "//engine:geometry",
+        "//engine:input",
+    ],
+)
+
+# meadow has the rules, and meadow_3d only draws. Each needs the other's header.
+cc_library(
+    name = "meadow",
+    srcs = [
+        "meadow.cc",
+        "meadow_3d.cc",
+    ],
+    hdrs = [
+        "meadow.h",
+        "meadow_3d.h",
+    ],
+    visibility = [
+        "//android:__pkg__",
+        "//app:__pkg__",
+    ],
+    deps = [
+        ":map",
+        ":models",
+        ":movement",
+        ":noise",
+        ":terrain",
+        "//engine",
+        "//engine:camera",
+        "//engine:geometry",
+        "//engine:matrix",
+    ],
+)
+
+cc_library(
+    name = "map",
+    hdrs = ["map.h"],
+    deps = ["//engine:geometry"],
+)
+
+cc_library(
+    name = "noise",
+    hdrs = ["noise.h"],
+)
+
+cc_library(
+    name = "terrain",
+    srcs = ["terrain.cc"],
+    hdrs = ["terrain.h"],
+    deps = [
+        ":map",
+        ":noise",
+        "//engine:mesh",
+    ],
+)
+
+cc_library(
+    name = "sculpt",
+    srcs = ["sculpt.cc"],
+    hdrs = ["sculpt.h"],
+    deps = ["//engine:mesh"],
+)
+
+cc_test(
+    name = "sculpt_test",
+    size = "small",
+    srcs = ["sculpt_test.cc"],
+    deps = [
+        ":sculpt",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "models",
+    srcs = ["models.cc"],
+    hdrs = ["models.h"],
+    deps = [
+        ":noise",
+        ":sculpt",
+        "//engine:mesh",
+    ],
+)
+
+cc_test(
+    name = "meadow_test",
+    size = "small",
+    srcs = ["meadow_test.cc"],
+    deps = [
+        ":meadow",
+        "//engine:geometry",
+        "//engine:input",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_library(
+    name = "pong",
+    srcs = ["pong.cc"],
+    hdrs = ["pong.h"],
+    visibility = ["//app:__pkg__"],
+    deps = [
+        "//engine",
+        "//engine:geometry",
+    ],
+)
+
+cc_test(
+    name = "pong_test",
+    size = "small",
+    srcs = ["pong_test.cc"],
+    deps = [
+        ":pong",
+        "//engine:input",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "player_square_test",
+    srcs = ["player_square_test.cc"],
+    deps = [
+        ":player_square",
+        "//engine:input",
+        "@googletest//:gtest_main",
+    ],
+)
+
+cc_test(
+    name = "bouncing_square_test",
+    srcs = ["bouncing_square_test.cc"],
+    deps = [
+        ":bouncing_square",
+        "@googletest//:gtest_main",
+    ],
+)

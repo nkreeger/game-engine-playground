@@ -1,0 +1,40 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+platform(
+    name = "arm64",
+    constraint_values = [
+        "@platforms//os:android",
+        "@platforms//cpu:arm64",
+    ],
+)
+
+# New phones can use 16 KB memory pages, and refuse to load libraries laid out for
+# 4 KB ones.
+_PAGE_SIZE = ["-Wl,-z,max-page-size=16384"]
+
+# SDL's Java code loads a library with the exact name libmain.so and calls its
+# main(). So each app has a folder of its own.
+cc_binary(
+    name = "game/libmain.so",
+    srcs = ["main.cc"],
+    linkopts = _PAGE_SIZE,
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:android"],
+    deps = [
+        "//engine",
+        "//game:meadow",
+        "//third_party:sdl",
+    ],
+)
+
+cc_binary(
+    name = "hello/libmain.so",
+    srcs = ["hello.cc"],
+    linkopts = _PAGE_SIZE,
+    linkshared = True,
+    target_compatible_with = ["@platforms//os:android"],
+    deps = [
+        "//gpu:device",
+        "//third_party:sdl",
+    ],
+)

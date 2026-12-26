@@ -1,0 +1,14 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary")
+
+cc_binary(
+    name = "app",
+    srcs = ["main.cc"],
+    # Files needed at run time. Bazel makes them available at the same relative
+    # path, which is how load_texture("assets/sprites.png") finds them.
+    data = ["//assets:sprites"],
+    deps = [
+        "//engine",
+        "//game:meadow",
+        "//game:pong",
+    ],
+)

@@ -1,0 +1,19 @@
+module(name = "game_engine_playground")
+
+bazel_dep(name = "rules_cc", version = "0.2.31")
+bazel_dep(name = "sdl3", version = "3.4.22")
+bazel_dep(name = "googletest", version = "1.18.0.bcr.1")
+
+# Only used with --config=android.
+bazel_dep(name = "platforms", version = "1.1.0")
+bazel_dep(name = "rules_android_ndk", version = "0.1.5")
+
+ndk = use_extension("@rules_android_ndk//:extension.bzl", "android_ndk_repository_extension")
+ndk.configure(api_level = 36)
+use_repo(ndk, "androidndk")
+
+sdl_android = use_extension("//third_party:sdl_android.bzl", "sdl_android")
+use_repo(sdl_android, "sdl_android")
+
+android_shader_tools = use_extension("//third_party:android_shader_tools.bzl", "android_shader_tools")
+use_repo(android_shader_tools, "android_shader_tools")

@@ -1,0 +1,5 @@
+-xc++
+-std=c++20
+-I.
+-Ibazel-game-engine-playground/../../external/sdl3+/include
+-Ibazel-game-engine-playground/../../external/googletest+/googletest/include

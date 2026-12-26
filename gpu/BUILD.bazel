@@ -1,0 +1,307 @@
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library", "cc_test")
+load(":spirv.bzl", "spirv")
+
+# Only for Android: the game's shaders, compiled for Vulkan.
+filegroup(
+    name = "spirv",
+    srcs = [
+        ":batch_spirv",
+        ":lighting_spirv",
+        ":scene3d_spirv",
+    ],
+    target_compatible_with = ["@platforms//os:android"],
+    visibility = ["//android:__pkg__"],
+)
+
+spirv(
+    name = "batch_spirv",
+    src = "batch.glsl",
+    fragment = ["fragment_main"],
+    vertex = ["vertex_main"],
+)
+
+spirv(
+    name = "lighting_spirv",
+    src = "lighting.glsl",
+    fragment = [
+        "light_fragment",
+        "combine_fragment",
+    ],
+    vertex = [
+        "light_vertex",
+        "combine_vertex",
+    ],
+)
+
+spirv(
+    name = "scene3d_spirv",
+    src = "scene3d.glsl",
+    fragment = [
+        "shadow_fragment",
+        "solid_fragment",
+        "water_fragment",
+        "tonemap_fragment",
+    ],
+    vertex = [
+        "world_vertex",
+        "tonemap_vertex",
+    ],
+)
+
+cc_library(
+    name = "device",
+    srcs = ["device.cc"],
+    hdrs = ["device.h"],
+    linkopts = select({
+        "@platforms//os:android": ["-lnativewindow"],
+        "//conditions:default": [],
+    }),
+    visibility = [
+        "//android:__pkg__",
+        "//engine:__pkg__",
+    ],
+    deps = ["//third_party:sdl"],
+)
+
+cc_library(
+    name = "triangle_lib",
+    srcs = ["triangle.cc"],
+    hdrs = ["triangle.h"],
+    data = ["triangle.metal"],  # Read and compiled at run time.
+    deps = [
+        ":shader",
+        "//third_party:sdl",
+    ],
+)
+
+cc_library(
+    name = "shader",
+    srcs = ["shader.cc"],
+    hdrs = ["shader.h"],
+    deps = ["//third_party:sdl"],
+)
+
+cc_library(
+    name = "offscreen",
+    testonly = True,
+    srcs = ["offscreen.cc"],
+    hdrs = ["offscreen.h"],
+    visibility = ["//engine:__pkg__"],
+    deps = ["//third_party:sdl"],
+)
+
+cc_library(
+    name = "sprite_lib",
+    srcs = ["sprite.cc"],
+    hdrs = ["sprite.h"],
+    data = [
+        "sprite.metal",
+        "//assets:sprites",
+    ],
+    deps = [
+        ":shader",
+        "//third_party:sdl",
+    ],
+)
+
+cc_binary(
+    name = "sprite",
+    srcs = ["sprite_main.cc"],
+    deps = [
+        ":sprite_lib",
+        "//third_party:sdl",
+    ],
+)
+
+cc_test(
+    name = "sprite_test",
+    size = "small",
+    srcs = ["sprite_test.cc"],
+    deps = [
+        ":offscreen",
+        ":sprite_lib",
+        "@googletest//:gtest_main",
+        "//third_party:sdl",
+    ],
+)
+
+cc_binary(
+    name = "triangle",
+    srcs = ["triangle_main.cc"],
+    deps = [
+        ":triangle_lib",
+        "//third_party:sdl",
+    ],
+)
+
+cc_test(
+    name = "triangle_test",
+    size = "small",
+    srcs = ["triangle_test.cc"],
+    # Needs a real GPU. It never opens a window, but SDL's "dummy" video driver
+    # won't do here: SDL only offers Metal with the normal macOS driver.
+    deps = [
+        ":offscreen",
+        ":triangle_lib",
+        "@googletest//:gtest_main",
+        "//third_party:sdl",
+    ],
+)
+
+cc_library(
+    name = "texture",
+    srcs = ["texture.cc"],
+    hdrs = ["texture.h"],
+    deps = ["//third_party:sdl"],
+)
+
+cc_library(
+    name = "quad_buffer",
+    srcs = ["quad_buffer.cc"],
+    hdrs = ["quad_buffer.h"],
+    deps = ["//third_party:sdl"],
+)
+
+cc_library(
+    name = "scene3d",
+    srcs = ["scene3d.cc"],
+    hdrs = ["scene3d.h"],
+    data = ["scene3d.metal"],
+    visibility = ["//engine:__pkg__"],
+    deps = [
+        ":shader",
+        ":sprite_batch",
+        "//engine:geometry",
+        "//engine:matrix",
+        "//engine:mesh",
+        "//engine:view3d",
+        "//third_party:sdl",
+    ],
+)
+
+cc_test(
+    name = "scene3d_test",
+    size = "small",
+    srcs = ["scene3d_test.cc"],
+    deps = [
+        ":offscreen",
+        ":scene3d",
+        ":sprite_batch",
+        "//engine:geometry",
+        "//engine:matrix",
+        "//engine:mesh",
+        "//engine:view3d",
+        "@googletest//:gtest_main",
+        "//third_party:sdl",
+    ],
+)
+
+cc_library(
+    name = "sprite_batch",
+    srcs = ["sprite_batch.cc"],
+    hdrs = ["sprite_batch.h"],
+    data = ["batch.metal"],
+    visibility = ["//engine:__pkg__"],
+    deps = [
+        ":quad_buffer",
+        ":shader",
+        ":texture",
+        "//engine:geometry",
+        "//third_party:sdl",
+    ],
+)
+
+cc_library(
+    name = "lighting",
+    srcs = ["lighting.cc"],
+    hdrs = ["lighting.h"],
+    data = ["lighting.metal"],
+    visibility = ["//engine:__pkg__"],
+    deps = [
+        ":shader",
+        ":sprite_batch",
+        "//engine:geometry",
+        "//third_party:sdl",
+    ],
+)
+
+cc_test(
+    name = "lighting_test",
+    size = "small",
+    srcs = ["lighting_test.cc"],
+    deps = [
+        ":lighting",
+        ":offscreen",
+        ":sprite_batch",
+        "//engine:geometry",
+        "@googletest//:gtest_main",
+        "//third_party:sdl",
+    ],
+)
+
+cc_test(
+    name = "sprite_batch_test",
+    size = "small",
+    srcs = ["sprite_batch_test.cc"],
+    data = ["//assets:sprites"],
+    deps = [
+        ":offscreen",
+        ":sprite_batch",
+        "@googletest//:gtest_main",
+        "//third_party:sdl",
+    ],
+)
+
+cc_binary(
+    name = "chickens",
+    srcs = ["chickens_main.cc"],
+    data = ["//assets:sprites"],
+    deps = [
+        ":sprite_batch",
+        "//engine:geometry",
+        "//third_party:sdl",
+    ],
+)
+
+cc_binary(
+    name = "batch_benchmark",
+    srcs = ["batch_benchmark.cc"],
+    data = ["//assets:sprites"],
+    deps = [
+        ":sprite_batch",
+        "//third_party:sdl",
+    ],
+)
+
+cc_library(
+    name = "cube_lib",
+    srcs = ["cube.cc"],
+    hdrs = ["cube.h"],
+    data = ["cube.metal"],
+    deps = [
+        ":shader",
+        "//engine:matrix",
+        "//third_party:sdl",
+    ],
+)
+
+cc_binary(
+    name = "cube",
+    srcs = ["cube_main.cc"],
+    deps = [
+        ":cube_lib",
+        "//third_party:sdl",
+    ],
+)
+
+cc_test(
+    name = "cube_test",
+    size = "small",
+    srcs = ["cube_test.cc"],
+    deps = [
+        ":cube_lib",
+        ":offscreen",
+        "@googletest//:gtest_main",
+        "//third_party:sdl",
+    ],
+)
